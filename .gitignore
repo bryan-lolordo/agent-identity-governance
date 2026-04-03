@@ -1,0 +1,26 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environment
+venv/
+
+# Environment variables
+.env
+
+# Runtime outputs
+registry_output.json
+
+# LangSmith traces
+langsmith_traces/
+
+# Claude Code
+.claude/
+
+# VSCode
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,8 @@
+{
+  "graphs": {
+    "discovery": "discovery.graph:graph",
+    "access_review": "access_review.graph:graph"
+  },
+  "dependencies": ["requirements.txt"],
+  "env": ".env"
+}
