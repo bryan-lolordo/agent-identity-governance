@@ -783,7 +783,7 @@ def merge_enrichments(state: DiscoveryState) -> dict:
     # check for unresolved gaps
     unresolved = []
     for agent in lookup.values():
-        missing = [field for field in checklist if not agent.get(field)]
+        missing = [field for field in checklist if agent.get(field) is None]
         if missing:
             unresolved.append({
                 "agent_id": agent["agent_id"],

@@ -149,7 +149,7 @@ async def handle_get_governance_status(**kwargs) -> dict:
     complete = []
     incomplete = []
     for agent in registry:
-        missing = [f for f in GOVERNANCE_CHECKLIST if not agent.get(f)]
+        missing = [f for f in GOVERNANCE_CHECKLIST if agent.get(f) is None]
         entry = {
             "agent_id": agent.get("agent_id"),
             "agent_name": agent.get("agent_name") or "(unnamed)",

@@ -35,7 +35,7 @@ def summarize(state: DiscoveryState) -> dict:
         by_platform[platform] = by_platform.get(platform, 0) + 1
         if agent.get("shadow_ai"):
             shadow_count += 1
-        missing = [f for f in checklist if not agent.get(f)]
+        missing = [f for f in checklist if agent.get(f) is None]
         if not missing:
             complete_count += 1
 
