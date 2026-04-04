@@ -156,10 +156,20 @@ unconfirmed, call `flag_suspicious_activity`. Report EVERYTHING — cast a wide 
             if tc.name in REPORTING_TOOLS:
                 # extract structured data from reporting tool calls
                 if tc.name == "report_discovered_agent":
+                    # validate raw_metadata is a dict
+                    raw_meta = inp.get("raw_metadata", {})
+                    if isinstance(raw_meta, str):
+                        try:
+                            raw_meta = json.loads(raw_meta)
+                        except (json.JSONDecodeError, TypeError):
+                            raw_meta = {"raw_content": raw_meta}
+                    if not isinstance(raw_meta, dict):
+                        raw_meta = {"raw_content": str(raw_meta)}
+
                     finding: RawFinding = {
                         "platform": inp.get("platform", ""),
                         "discovered_by": agent["name"],
-                        "raw_metadata": inp.get("raw_metadata", {}),
+                        "raw_metadata": raw_meta,
                         "agent_name": inp.get("agent_name"),
                         "description": inp.get("description"),
                         "permissions": inp.get("permissions"),
@@ -175,12 +185,21 @@ unconfirmed, call `flag_suspicious_activity`. Report EVERYTHING — cast a wide 
                     )
 
                 elif tc.name == "flag_suspicious_activity":
+                    flag_meta = inp.get("raw_metadata", {})
+                    if isinstance(flag_meta, str):
+                        try:
+                            flag_meta = json.loads(flag_meta)
+                        except (json.JSONDecodeError, TypeError):
+                            flag_meta = {"raw_content": flag_meta}
+                    if not isinstance(flag_meta, dict):
+                        flag_meta = {"raw_content": str(flag_meta)}
+
                     suspicious_flags.append({
                         "platform": inp.get("platform", ""),
                         "discovered_by": agent["name"],
                         "resource_identifier": inp.get("resource_identifier", ""),
                         "suspicion_reason": inp.get("suspicion_reason", ""),
-                        "raw_metadata": inp.get("raw_metadata", {}),
+                        "raw_metadata": flag_meta,
                     })
                     logger.info(
                         "Scanner '%s' flagged suspicious: %s",

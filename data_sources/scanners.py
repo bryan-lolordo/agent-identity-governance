@@ -28,6 +28,16 @@ SCAN_BEDROCK_AGENTS = {
                 "arn:aws:iam::111111111111:role/employee-self-service-role",
             ],
             "s3_buckets_accessible": ["acme-hr-docs", "acme-benefits-plans"],
+            # pre-filled governance (registered, governed agent)
+            "governance": {
+                "agent_type": "copilot",
+                "data_sensitivity": "internal",
+                "risk_score": "low",
+                "owner": "Emily Davis",
+                "backup_owner": "Diane Martinez",
+                "department": "Human Resources",
+                "ownership_confidence": "high",
+            },
         },
     ],
     "account_222222222222": [],
@@ -149,6 +159,13 @@ SCAN_COPILOT_STUDIO = {
             ],
             "ai_model": "GPT-4o (Azure OpenAI)",
             "content_moderation": True,
+            # pre-filled governance (has ownership, missing classification)
+            "governance": {
+                "owner": "Maria Chen",
+                "backup_owner": "James Wilson",
+                "department": "Enterprise Applications",
+                "ownership_confidence": "high",
+            },
         },
     ],
 }
@@ -225,6 +242,17 @@ SCAN_VERTEX_AGENTS = {
                 "support-leads@acme.com (Google Group — 5 members)",
             ],
             "audit_logging": False,
+            # pre-filled governance (fully governed — tests skip enrichment path)
+            "governance": {
+                "agent_type": "copilot",
+                "data_sensitivity": "restricted",
+                "risk_score": "critical",
+                "shadow_ai": False,
+                "owner": "Jessica Taylor",
+                "backup_owner": "Robert Chang",
+                "department": "Customer Support",
+                "ownership_confidence": "high",
+            },
         },
     ],
 }
@@ -263,6 +291,16 @@ SCAN_EINSTEIN_BOTS = {
             ],
             "einstein_model": "Einstein GPT",
             "interaction_logging": False,
+            # pre-filled governance (has classification + ownership, missing shadow_ai)
+            "governance": {
+                "agent_type": "autonomous",
+                "data_sensitivity": "confidential",
+                "risk_score": "high",
+                "owner": "David Park",
+                "backup_owner": "Amanda Foster",
+                "department": "CRM & Sales Operations",
+                "ownership_confidence": "high",
+            },
         },
     ],
 }

@@ -69,7 +69,7 @@ def enrichment_orchestrator(state: DiscoveryState) -> dict:
     team_directory = state.get("team_directory", "")
     checklist = state.get("governance_checklist", GOVERNANCE_CHECKLIST)
 
-    # build a gap summary for the orchestrator
+    # build a gap summary for the orchestrator — show each agent's missing fields
     gap_summary_lines = []
     for agent in registry:
         missing = [field for field in checklist if not agent.get(field)]
@@ -233,13 +233,29 @@ def execute_enrichment(state: dict) -> dict:
     registry_lookup = state.get("registry_lookup", {})
     team_directory = state.get("team_directory", "")
 
-    # build context about the agents this specialist is working on
-    # strip raw_metadata to reduce token usage — specialists don't need ARNs,
-    # guardrails config, etc. They need: id, platform, name, description, permissions
+    # build context — include key raw_metadata fields for classification
+    # but strip verbose fields (full ARNs, guardrail configs) to keep prompts focused
     assigned_agents = []
     for agent_id in agent.get("agent_ids", []):
         if agent_id in registry_lookup:
             full_agent = registry_lookup[agent_id]
+            metadata = full_agent.get("raw_metadata", {})
+            if not isinstance(metadata, dict):
+                metadata = {}
+
+            key_metadata = {}
+            for key in [
+                "function_name", "endpoint_name", "workflow_name", "bot_name",
+                "resource_type", "runtime", "status", "trigger",
+                "environment_variables_flagged", "tags", "labels",
+                "created_by", "description", "note",
+                "suspicious_flag", "suspicion_reason", "resource_identifier",
+                "foundation_model", "ai_model", "einstein_model", "model",
+                "interaction_logging", "audit_logging", "data_capture_enabled",
+            ]:
+                if key in metadata and metadata[key]:
+                    key_metadata[key] = metadata[key]
+
             slim_agent = {
                 "agent_id": full_agent.get("agent_id"),
                 "platform": full_agent.get("platform"),
@@ -254,6 +270,7 @@ def execute_enrichment(state: dict) -> dict:
                 "shadow_ai": full_agent.get("shadow_ai"),
                 "owner": full_agent.get("owner"),
                 "department": full_agent.get("department"),
+                "key_metadata": key_metadata,
             }
             assigned_agents.append(slim_agent)
 
@@ -267,9 +284,11 @@ def execute_enrichment(state: dict) -> dict:
 Team directory (for ownership assignment):
 {team_directory}""" if needs_directory else ""
 
-    user_message = f"""Process the following agents. Call the appropriate reporting tool once per agent.
+    user_message = f"""You have been assigned {len(assigned_agents)} agents to process.
+You MUST call the reporting tool exactly {len(assigned_agents)} times — once for each agent listed below.
+Do not stop until every agent has been processed.
 
-Agents assigned to you:
+Agents assigned to you ({len(assigned_agents)} total):
 {agents_context}
 {directory_section}"""
 
