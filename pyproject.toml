@@ -1,0 +1,25 @@
+[project]
+name = "agent-identity-governance"
+version = "0.1.0"
+description = "IGA for AI agents — discovers shadow AI, assigns governance, certifies access"
+requires-python = ">=3.11"
+dependencies = [
+    "langgraph>=0.4.0",
+    "anthropic>=0.40.0",
+    "langsmith>=0.2.0",
+    "python-dotenv>=1.0.0",
+    "mcp>=1.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = [
+    "discovery*",
+    "access_review*",
+    "data_sources*",
+    "config*",
+    "mcp_server*",
+    "evals*",
+]
+
+[tool.setuptools]
+py-modules = ["state", "tools", "prompts", "run"]

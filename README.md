@@ -255,4 +255,8 @@ The system can also pull agents from external MCP servers — simulating a real 
 
 ![10/10 Fully Governed](docs/screenshots/10_full_governance.png)
 
+### LangGraph Studio
+
+![LangGraph Studio — Discovery Graph](docs/screenshots/11_langgraph_studio.png)
+
 See [docs/mcp_guide.md](docs/mcp_guide.md) for the full walkthrough.

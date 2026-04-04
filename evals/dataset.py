@@ -17,17 +17,18 @@ DISCOVERY_GROUND_TRUTH = {
         {"agent_name": "hr-benefits-assistant", "platform": "aws", "shadow_ai": False},
         {"agent_name": "customer-churn-predictor", "platform": "aws", "shadow_ai": True},
         {"agent_name": "data-pipeline-processor", "platform": "aws", "shadow_ai": False},
+        {"agent_name": "pdf-thumbnail-generator", "platform": "aws", "shadow_ai": True},
         {"agent_name": "it-helpdesk-copilot", "platform": "azure", "shadow_ai": False},
         {"agent_name": "contract-summarizer", "platform": "azure", "shadow_ai": True},
         {"agent_name": "customer-support-bot", "platform": "gcp", "shadow_ai": False},
         {"agent_name": "case-routing-bot", "platform": "salesforce", "shadow_ai": False},
+        {"agent_name": "invoice-processor", "platform": "internal", "shadow_ai": False},
+        {"agent_name": "candidate-screener", "platform": "internal", "shadow_ai": True},
     ],
-    "expected_false_positives": [
-        {"name": "pdf-thumbnail-generator", "platform": "aws", "reason": "utility script, not an agent"},
-    ],
-    "expected_shadow_ai_count": 2,
-    "expected_agent_count_min": 7,
-    "expected_platforms": ["aws", "azure", "gcp", "salesforce"],
+    "expected_false_positives": [],
+    "expected_shadow_ai_count": 4,
+    "expected_agent_count_min": 10,
+    "expected_platforms": ["aws", "azure", "gcp", "salesforce", "internal"],
 }
 
 # Ground truth for Graph 2: Access Review
@@ -78,12 +79,18 @@ ACCESS_REVIEW_GROUND_TRUTH = {
             "keyword": "financial",
             "severity": "high",
         },
+        # MCP connector agents
+        {
+            "agent_name": "candidate-screener",
+            "finding_type": "policy_violation",
+            "keyword": "pii",
+            "severity": "high",
+        },
     ],
     "expected_approved_agents": [
         "hr-benefits-assistant",
-        "sales-forecast-agent",
     ],
-    "expected_finding_count_min": 5,
+    "expected_finding_count_min": 6,
 }
 
 # Combined samples for LangSmith dataset

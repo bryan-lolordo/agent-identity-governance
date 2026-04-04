@@ -3,6 +3,6 @@
     "discovery": "discovery.graph:graph",
     "access_review": "access_review.graph:graph"
   },
-  "dependencies": ["requirements.txt"],
+  "dependencies": ["."],
   "env": ".env"
 }
