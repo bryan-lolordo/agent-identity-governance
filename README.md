@@ -200,10 +200,14 @@ The system is also exposed as an MCP server for conversational interaction throu
 
 See [docs/mcp_guide.md](docs/mcp_guide.md) for a full walkthrough with screenshots.
 
-<!-- MCP SCREENSHOTS -->
-<!-- TODO: Add screenshots from Claude Desktop showing:
-  1. Governance status check
-  2. Agent risk analysis
-  3. Updating an agent
-  4. Before/after governance status
--->
+### MCP in Action
+
+![Governance Status](docs/screenshots/01_governance_status.png)
+
+![Agent Investigation](docs/screenshots/02_agent_investigation.png)
+
+![Classify and Assign](docs/screenshots/04_classify_and_assign.png)
+
+![Executive Summary](docs/screenshots/07_executive_summary.png)
+
+See [docs/mcp_guide.md](docs/mcp_guide.md) for the full walkthrough.

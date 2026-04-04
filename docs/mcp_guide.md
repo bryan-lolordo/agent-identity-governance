@@ -65,7 +65,7 @@ After restarting Claude Desktop, the server provides 5 tools, 4 resources, and 3
 
 Claude reads the registry and checks each agent against the governance checklist. It returns a summary showing which agents are fully governed and which have missing fields.
 
-<!-- SCREENSHOT: Governance status dashboard showing agents with gaps -->
+![Governance Status Dashboard](screenshots/01_governance_status.png)
 
 ---
 
@@ -75,7 +75,7 @@ Claude reads the registry and checks each agent against the governance checklist
 
 Claude calls `get_agent` and analyzes the metadata. It identifies shadow AI status, data sensitivity, missing governance, and potential risks.
 
-<!-- SCREENSHOT: Agent risk analysis showing red flags -->
+![Agent Investigation](screenshots/02_agent_investigation.png)
 
 ---
 
@@ -85,7 +85,7 @@ Claude calls `get_agent` and analyzes the metadata. It identifies shadow AI stat
 
 Claude calls `update_agent` and confirms the changes. The registry file is updated immediately.
 
-<!-- SCREENSHOT: Update confirmation -->
+![Remediate Agent](screenshots/03_remediate_agent.png)
 
 ---
 
@@ -95,7 +95,11 @@ Claude calls `update_agent` and confirms the changes. The registry file is updat
 
 Claude checks governance status again and shows the before/after improvement.
 
-<!-- SCREENSHOT: Governance status showing improvement -->
+![Classify and Assign Ownership](screenshots/04_classify_and_assign.png)
+
+![Apply Updates](screenshots/05_apply_updates.png)
+
+![Governance Progress](screenshots/06_governance_progress.png)
 
 ---
 
@@ -105,7 +109,7 @@ Claude checks governance status again and shows the before/after improvement.
 
 Claude uses the `agent_risk_analysis` prompt template, pulls the agent data, and generates a comprehensive risk assessment covering permissions, data sensitivity, shadow AI status, ownership, and indirect access potential.
 
-<!-- SCREENSHOT: Full risk analysis output -->
+<!-- TODO: Add risk analysis screenshot -->
 
 ---
 
@@ -115,7 +119,7 @@ Claude uses the `agent_risk_analysis` prompt template, pulls the agent data, and
 
 Claude uses the `executive_summary` prompt template, reads the registry and governance status, and produces a brief report for non-technical stakeholders.
 
-<!-- SCREENSHOT: Executive summary output -->
+![Executive Summary](screenshots/07_executive_summary.png)
 
 ---
 
@@ -125,7 +129,7 @@ Claude uses the `executive_summary` prompt template, reads the registry and gove
 
 Claude uses the `remediation_plan` prompt template, pulls the agent details and policies, and writes a specific plan with steps, owners, and timeline.
 
-<!-- SCREENSHOT: Remediation plan output -->
+<!-- TODO: Add remediation plan screenshot -->
 
 ---
 
@@ -137,7 +141,7 @@ Claude calls `run_discovery` which triggers the full Graph 1 pipeline — orches
 
 **Note:** This takes several minutes due to multiple LLM calls.
 
-<!-- SCREENSHOT: Discovery results summary -->
+<!-- TODO: Add discovery results screenshot -->
 
 ---
 
@@ -147,7 +151,7 @@ Claude calls `run_discovery` which triggers the full Graph 1 pipeline — orches
 
 Claude calls `run_access_review` which triggers Graph 2 — orchestrator, parallel reviewers, certification report. Returns violation counts and the full report.
 
-<!-- SCREENSHOT: Access review results -->
+<!-- TODO: Add access review screenshot -->
 
 ---
 
