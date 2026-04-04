@@ -21,7 +21,7 @@ logging.basicConfig(
 )
 
 from discovery.graph import graph_local as graph
-from data_sources.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY
+from config.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY
 from state import GOVERNANCE_CHECKLIST
 
 
@@ -29,6 +29,8 @@ def main():
     print("\n" + "=" * 70)
     print("  AGENT IDENTITY SECURITY — Discovery & Enrichment")
     print("=" * 70 + "\n")
+
+    final_registry = []
 
     for chunk in graph.stream(
         {
@@ -122,8 +124,20 @@ def main():
                 print(f"\n-- {node_name} --")
                 print(f"\n{summary}\n")
 
+            # capture registry from merge for saving
+            if node_name == "merge_enrichments":
+                final_registry = node_output.get("registry", [])
+
             else:
                 print(f"\n-- {node_name} --")
+
+    # save registry
+    import json
+    if final_registry:
+        registry_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "registry_output.json")
+        with open(registry_path, "w") as f:
+            json.dump(final_registry, f, indent=2, default=str)
+        print(f"\n  Registry saved to {registry_path}")
 
     print("\n" + "=" * 70)
     print("  Discovery complete. View full trace: https://smith.langchain.com")

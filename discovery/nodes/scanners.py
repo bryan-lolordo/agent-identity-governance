@@ -61,6 +61,12 @@ REPORTING_TOOLS = {"report_discovered_agent", "flag_suspicious_activity"}
 
 def _resolve_tool_call(tool_name: str) -> str:
     """Resolve an action tool call to its data source and return as JSON string."""
+    # live MCP connector — fetches agents from external MCP server
+    if tool_name == "scan_mcp_connector":
+        from data_sources.mcp_connector import get_mcp_agents
+        data = get_mcp_agents()
+        return json.dumps(data, indent=2, default=str)
+
     data = TOOL_DATA_SOURCES.get(tool_name)
     if data is None:
         return json.dumps({"error": f"Unknown tool: {tool_name}"})
@@ -175,6 +181,14 @@ unconfirmed, call `flag_suspicious_activity`. Report EVERYTHING — cast a wide 
                         "permissions": inp.get("permissions"),
                         "data_access": inp.get("data_access"),
                         "invokers": inp.get("invokers"),
+                        "agent_type": inp.get("agent_type"),
+                        "data_sensitivity": inp.get("data_sensitivity"),
+                        "risk_score": inp.get("risk_score"),
+                        "shadow_ai": inp.get("shadow_ai"),
+                        "owner": inp.get("owner"),
+                        "backup_owner": inp.get("backup_owner"),
+                        "department": inp.get("department"),
+                        "ownership_confidence": inp.get("ownership_confidence"),
                     }
                     raw_findings.append(finding)
                     logger.info(

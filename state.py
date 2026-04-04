@@ -24,8 +24,8 @@ def take_last(_, new):
 # ---------------------------------------------------------------------------
 
 class RawFinding(TypedDict):
-    """What a scanner reports. Most fields are optional — a rogue Lambda
-    might only have platform + raw_metadata. A Bedrock agent comes back richer."""
+    """What a scanner reports. Fields are filled based on what the platform provides.
+    A Bedrock agent comes back with everything. A rogue Lambda might only have platform + raw_metadata."""
     platform: str                        # REQUIRED — scanner knows where it scanned
     discovered_by: str                   # REQUIRED — scanner knows who it is
     raw_metadata: dict                   # REQUIRED — whatever the scanner actually pulled
@@ -34,6 +34,15 @@ class RawFinding(TypedDict):
     permissions: list[str] | None        # optional — IAM might give us this
     data_access: list[str] | None        # optional
     invokers: list[str] | None           # optional — who can call this agent (for Graph 2)
+    # governance fields — filled if the platform provides them
+    agent_type: str | None               # optional — platform may classify this
+    data_sensitivity: str | None         # optional
+    risk_score: str | None               # optional
+    shadow_ai: bool | None               # optional
+    owner: str | None                    # optional — platform may have ownership tags
+    backup_owner: str | None             # optional
+    department: str | None               # optional
+    ownership_confidence: str | None     # optional
 
 
 class RegisteredAgent(TypedDict):
@@ -126,7 +135,7 @@ class DiscoveryState(TypedDict):
     enrichment_updates: Annotated[list[EnrichmentUpdate], operator.add]  # from specialists
 
     # --- Phase 3b: Enrichment critique ---
-    approved_updates: Annotated[list[EnrichmentUpdate] | None, take_last]   # updates that passed critique
+    approved_updates: Annotated[list[EnrichmentUpdate], operator.add]        # accumulates approved updates across critique rounds
     rejected_updates: Annotated[list[dict] | None, take_last]               # updates that failed + feedback
     enrichment_retry_count: int                                              # how many critique rounds so far
 

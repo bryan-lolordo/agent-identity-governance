@@ -164,6 +164,17 @@ SALESFORCE_SCANNER_TOOLS = [
     },
 ]
 
+MCP_CONNECTOR_TOOLS = [
+    {
+        "name": "scan_mcp_connector",
+        "description": "Connect to an external MCP platform connector and pull all registered AI agents. Returns agents in the same format as other platform scanners.",
+        "input_schema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+]
+
 # ---------------------------------------------------------------------------
 # Phase 3: Enrichment Action Tools
 # ---------------------------------------------------------------------------
@@ -343,7 +354,7 @@ INDIRECT_ACCESS_TOOLS = [
 
 REPORT_DISCOVERED_AGENT_TOOL = {
     "name": "report_discovered_agent",
-    "description": "Report an AI agent found during scanning. Called once per agent discovered. Only platform, discovered_by, and raw_metadata are required — a rogue Lambda might only have those.",
+    "description": "Report an AI agent found during scanning. Called once per agent discovered. Include ALL fields the platform provides — some agents will have full governance data, others will be sparse. Only platform, discovered_by, and raw_metadata are required.",
     "input_schema": {
         "type": "object",
         "properties": {
@@ -355,6 +366,14 @@ REPORT_DISCOVERED_AGENT_TOOL = {
             "permissions": {"type": "array", "items": {"type": "string"}, "description": "Access permissions (if available)"},
             "data_access": {"type": "array", "items": {"type": "string"}, "description": "Data sources it can reach (if available)"},
             "invokers": {"type": "array", "items": {"type": "string"}, "description": "Who can call this agent (if available)"},
+            "agent_type": {"type": "string", "enum": ["autonomous", "copilot", "workflow", "script", "undetermined"], "description": "Agent type if the platform classifies it"},
+            "data_sensitivity": {"type": "string", "enum": ["public", "internal", "confidential", "restricted"], "description": "Data sensitivity if known from platform"},
+            "risk_score": {"type": "string", "enum": ["low", "medium", "high", "critical"], "description": "Risk score if assessable from platform data"},
+            "shadow_ai": {"type": "boolean", "description": "Whether this is shadow AI — true if unregistered/unmonitored"},
+            "owner": {"type": "string", "description": "Human owner if tagged in the platform"},
+            "backup_owner": {"type": "string", "description": "Backup owner if tagged"},
+            "department": {"type": "string", "description": "Owning department if tagged"},
+            "ownership_confidence": {"type": "string", "enum": ["high", "low", "unassignable"], "description": "Confidence in ownership assignment"},
         },
         "required": ["platform", "discovered_by", "raw_metadata"],
     },
@@ -508,6 +527,7 @@ SCANNER_TOOL_SETS = {
     "azure": AZURE_SCANNER_TOOLS + [REPORT_DISCOVERED_AGENT_TOOL, FLAG_SUSPICIOUS_ACTIVITY_TOOL],
     "gcp": GCP_SCANNER_TOOLS + [REPORT_DISCOVERED_AGENT_TOOL, FLAG_SUSPICIOUS_ACTIVITY_TOOL],
     "salesforce": SALESFORCE_SCANNER_TOOLS + [REPORT_DISCOVERED_AGENT_TOOL, FLAG_SUSPICIOUS_ACTIVITY_TOOL],
+    "mcp_connector": MCP_CONNECTOR_TOOLS + [REPORT_DISCOVERED_AGENT_TOOL, FLAG_SUSPICIOUS_ACTIVITY_TOOL],
 }
 
 # Enrichment tool sets (action + reporting)
@@ -525,7 +545,7 @@ REVIEW_TOOL_SETS = {
 }
 
 # All tools flattened — for building TOOL_REGISTRY in orchestrator nodes
-ALL_SCANNER_TOOLS = AWS_SCANNER_TOOLS + AZURE_SCANNER_TOOLS + GCP_SCANNER_TOOLS + SALESFORCE_SCANNER_TOOLS
+ALL_SCANNER_TOOLS = AWS_SCANNER_TOOLS + AZURE_SCANNER_TOOLS + GCP_SCANNER_TOOLS + SALESFORCE_SCANNER_TOOLS + MCP_CONNECTOR_TOOLS
 ALL_ENRICHMENT_TOOLS = CLASSIFIER_TOOLS + OWNERSHIP_TOOLS + SHADOW_AI_TOOLS
 ALL_REVIEW_TOOLS = PERMISSION_REVIEW_TOOLS + POLICY_REVIEW_TOOLS + INDIRECT_ACCESS_TOOLS
 

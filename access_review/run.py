@@ -28,7 +28,7 @@ logging.basicConfig(
 )
 
 from access_review.graph import graph_local as graph
-from data_sources.environment import SECURITY_POLICIES
+from config.environment import SECURITY_POLICIES
 
 
 def main(registry: list[dict] | None = None):

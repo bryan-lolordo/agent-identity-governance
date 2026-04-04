@@ -28,18 +28,19 @@ START
   ▼
 discovery_orchestrator (LLM analyzes environment, generates scanner AgentSpecs)
   │
-  ├──── Send ────┬──── Send ────┬──── Send ────┐
-  ▼              ▼              ▼              ▼
-execute_scanner  execute_scanner execute_scanner execute_scanner
-(AWS)            (Azure)        (GCP)          (Salesforce)
-  │              │              │              │
-  └──────────────┴──────────────┴──────────────┘
+  ├──── Send ────┬──── Send ────┬──── Send ────┬──── Send ────┐
+  ▼              ▼              ▼              ▼              ▼
+execute_scanner  execute_scanner execute_scanner execute_scanner execute_scanner
+(AWS)            (Azure)        (GCP)          (Salesforce)   (MCP Connector)
+  │              │              │              │              │
+  └──────────────┴──────────────┴──────────────┴──────────────┘
   │
   ▼
 register_agents (assign unique IDs, deduplicate)
   │
   ▼
 enrichment_orchestrator (analyze gaps, dynamically generate AgentSpecs)
+  │                              Only assigns agents with missing fields
   │
   ├──── Send ────┬──── Send ────┬──── Send ────┐
   ▼              ▼              ▼              ▼
@@ -49,7 +50,13 @@ enrichment       enrichment     enrichment      orchestrator decides)
   └──────────────┴──────────────┘
   │
   ▼
-merge_enrichments (apply updates to registry by agent ID)
+critique_enrichments (validate updates — are classifications accurate?)
+  │
+  ├── rejected → execute_enrichment (retry with feedback, max 2 retries)
+  └── approved ↓
+  │
+  ▼
+merge_enrichments (apply approved updates to registry by agent ID)
   │
   ▼
 summarize
@@ -84,11 +91,19 @@ END
 
 **Dynamic orchestration** — Orchestrators are LLM-driven. They analyze the input and decide which agents to spawn, how many, and with what instructions. No hardcoded pipeline.
 
+**Single source of truth** — All agents are defined in `data_sources/agents.py` with whatever fields the platform provides. Some come back complete, others sparse. Additional agents can be pulled from external MCP servers at runtime.
+
+**Deterministic gap analysis + LLM intelligence** — Python logic determines which agents need which enrichment (no missed agents). The LLM orchestrator generates specialist prompts and can add agents for value review if pre-filled fields look suspicious. Two layers: precision from code, judgment from AI.
+
 **Structured tool-calling** — Agents report findings via typed tools (e.g., `report_discovered_agent`, `flag_policy_violation`). Structured data is extracted directly from tool calls — no JSON parsing from free text.
 
 **Two-tier discovery** — Scanners check both explicit agent services (Bedrock, Copilot Studio) and implicit signals (Lambda functions with LLM API keys). The system casts a wide net, then filters false positives during enrichment.
 
-**Option A state management** — Enrichment updates accumulate in a list via `operator.add`, then a merge node applies them to the registry by agent ID. This preserves a full audit trail of what each specialist wrote.
+**MCP as a data source** — The scanner can connect to external MCP servers as a client, pulling agents from corporate platforms in real time. Same pipeline, live data.
+
+**Per-field critique loop** — Enrichment updates are validated field-by-field before merging. Correct fields merge immediately; only rejected fields get re-enriched with feedback. Critique log tracks every rejection for manual review.
+
+**Option A state management** — Enrichment updates accumulate in a list via `operator.add`, then a merge node applies approved updates to the registry by agent ID. This preserves a full audit trail of what each specialist wrote.
 
 **Governance checklist** — A static list of required fields defines what "good standing" means. The enrichment orchestrator only spins up specialists for agents with gaps.
 
@@ -99,19 +114,23 @@ END
 ├── state.py                          # State schemas: DiscoveryState, AccessReviewState, all TypedDicts
 ├── tools.py                          # Action tools (scanner, enrichment, review) + reporting tools
 ├── prompts.py                        # System prompts for 3 orchestrators + background context
+├── run.py                            # Full pipeline — runs both graphs end to end
+├── config/
+│   └── environment.py                # Graph inputs (environment config, team directory, policies)
 ├── data_sources/
-│   ├── environment.py                # Environment config, team directory, security policies
-│   ├── scanners.py                   # Scanner tool responses (per platform)
-│   ├── enrichment.py                 # Enrichment tool responses (inventory, deployment records)
-│   └── review.py                     # Review tool responses (invokers, invoker permissions)
+│   ├── agents.py                     # Agent definitions — single source of truth for all agents
+│   ├── scanners.py                   # Scanner tool responses (reads from agents.py by platform)
+│   ├── mcp_connector.py              # Live MCP client — pulls agents from external MCP servers
+│   ├── enrichment.py                 # Reference data (agent inventory, deployment records)
+│   └── review.py                     # Reference data (invokers, invoker permissions)
 ├── discovery/
-│   ├── graph.py                      # Graph 1 wiring — nodes, edges, Send fan-out
+│   ├── graph.py                      # Graph 1 wiring — nodes, edges, Send fan-out, critique loop
 │   ├── run.py                        # Entry point with streaming output
 │   └── nodes/
 │       ├── orchestrator.py           # discovery_orchestrator + route_to_scanners
 │       ├── scanners.py               # execute_scanner (tool-call loop)
-│       ├── registry.py               # register_agents (dedup + ID assignment)
-│       ├── enrichment.py             # enrichment_orchestrator + route + execute + merge
+│       ├── registry.py               # register_agents (multi-key dedup + ID assignment)
+│       ├── enrichment.py             # enrichment_orchestrator + route + execute + critique + merge
 │       └── summarize.py              # Final scan summary
 ├── access_review/
 │   ├── graph.py                      # Graph 2 wiring — nodes, edges, Send fan-out
@@ -119,12 +138,21 @@ END
 │   └── nodes/
 │       ├── review.py                 # review_orchestrator + route + execute
 │       └── report.py                 # generate_certification_report
+├── mcp_server/
+│   ├── server.py                     # Main MCP server — stdio transport
+│   ├── tools.py                      # 5 MCP tools (discovery, review, registry queries, update)
+│   ├── resources.py                  # 4 MCP resources (registry, policies, directory, checklist)
+│   ├── prompts.py                    # 3 MCP prompts (risk analysis, executive summary, remediation)
+│   └── types.py                      # ToolDefinition, ResourceDefinition, PromptDefinition
 ├── evals/
 │   ├── dataset.py                    # Test cases with ground truth
 │   ├── evaluators.py                 # Custom evaluators (recall, accuracy, false positive rate)
 │   └── run_eval.py                   # Evaluation harness
 ├── docs/
-│   └── technical_pitch.md            # Customer-facing pitch
+│   ├── architecture_journey.md       # Design decisions and tradeoffs
+│   ├── mcp_guide.md                  # MCP walkthrough with screenshots
+│   ├── test_results.md               # Enrichment test results log
+│   └── original_blueprint.md         # Original project blueprint (historical)
 ├── langgraph.json                    # LangGraph Platform config
 └── requirements.txt
 ```
@@ -143,10 +171,13 @@ END
 | Pattern | How It's Used |
 |---|---|
 | StateGraph + TypedDict | Typed state schemas with explicit field behaviors |
-| Reducers (operator.add) | raw_findings, enrichment_updates, review_findings accumulate from parallel agents |
+| Reducers (operator.add) | raw_findings, enrichment_updates, review_findings, approved_updates accumulate from parallel agents |
 | Send API | Scanner, enrichment, and review fan-out — orchestrator decides how many agents to spawn |
 | Dynamic orchestration | LLM generates AgentSpecs with name, role, system_prompt, tools, and agent batch |
+| Deterministic + LLM | Python gap analysis guarantees coverage, LLM adds intelligence layer |
 | Structured tool-calling | report_discovered_agent, classify_agent, flag_policy_violation, etc. |
+| Per-field critique loop | Validates enrichment field-by-field, retries only rejected fields |
+| MCP client integration | Scanner connects to external MCP servers to pull live agent data |
 | Conditional edges | Skip enrichment if all agents are already complete |
 | RetryPolicy | All LLM nodes handle transient API failures with max 3 attempts |
 | Checkpointing | MemorySaver for local dev, platform-managed for deployment |
@@ -168,18 +199,20 @@ LLM_MODEL=claude-sonnet-4-20250514
 
 ## Scenarios
 
-The data sources include 9 AI agents + 2 false positives designed to test every use case:
+8 static agents + 2 live agents from MCP connector + 1 false positive:
 
-| Agent | Platform | Scenario |
+| Agent | Source | Scenario |
 |---|---|---|
-| hr-benefits-assistant | AWS Bedrock | Clean, governed, low risk |
-| customer-churn-predictor | AWS Lambda | Shadow AI, rogue function with OpenAI key |
-| data-pipeline-processor | AWS SageMaker | PII access without data steward |
-| it-helpdesk-copilot | Azure Copilot Studio | Governed but over-permissioned (HR data access) |
-| contract-summarizer | Azure Logic App | Shadow AI, no owner, no approval |
-| customer-support-bot | GCP Vertex AI | Indirect access — 50 reps gain billing data access |
-| case-routing-bot | Salesforce Einstein | Over-permissioned + policy violations |
+| hr-benefits-assistant | AWS Bedrock | Clean, governed, all fields filled |
+| customer-churn-predictor | AWS Lambda | Shadow AI, rogue function with OpenAI key, mostly empty |
+| data-pipeline-processor | AWS SageMaker | Has classification, missing ownership |
 | pdf-thumbnail-generator | AWS Lambda | False positive — utility script, not an agent |
+| it-helpdesk-copilot | Azure Copilot Studio | Has ownership, missing classification |
+| contract-summarizer | Azure Logic App | Shadow AI, sparse, no owner |
+| customer-support-bot | GCP Vertex AI | Fully governed, indirect access risk |
+| case-routing-bot | Salesforce Einstein | Has classification + ownership, missing shadow_ai |
+| invoice-processor | MCP Connector | Has most fields, missing risk_score and shadow_ai |
+| candidate-screener | MCP Connector | Shadow AI candidate — 7 of 8 fields blank |
 
 ## MCP Server
 
@@ -209,5 +242,13 @@ See [docs/mcp_guide.md](docs/mcp_guide.md) for a full walkthrough with screensho
 ![Classify and Assign](docs/screenshots/04_classify_and_assign.png)
 
 ![Executive Summary](docs/screenshots/07_executive_summary.png)
+
+### External Platform Connector
+
+The system can also pull agents from external MCP servers — simulating a real platform connector:
+
+![External MCP — List Agents](docs/screenshots/08_external_mcp_list.png)
+
+![External MCP — Governance Check](docs/screenshots/09_external_mcp_governance.png)
 
 See [docs/mcp_guide.md](docs/mcp_guide.md) for the full walkthrough.

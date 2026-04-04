@@ -41,7 +41,7 @@ def _save_registry(registry: list[dict]):
 async def handle_run_discovery(environment_config: str = "", **kwargs) -> dict:
     """Run the full discovery & enrichment pipeline."""
     from discovery.graph import graph as discovery_graph
-    from data_sources.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY
+    from config.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY
     from state import GOVERNANCE_CHECKLIST
 
     config = environment_config or ENVIRONMENT_CONFIG
@@ -82,7 +82,7 @@ async def handle_run_discovery(environment_config: str = "", **kwargs) -> dict:
 async def handle_run_access_review(registry_path: str = "", **kwargs) -> dict:
     """Run access review against the agent registry."""
     from access_review.graph import graph as review_graph
-    from data_sources.environment import SECURITY_POLICIES
+    from config.environment import SECURITY_POLICIES
 
     path = registry_path or REGISTRY_PATH
     if not os.path.exists(path):

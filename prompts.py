@@ -91,6 +91,11 @@ SALESFORCE — scan when environment has Salesforce orgs:
 - Tier 2: Flows with AI/LLM invocations (Einstein GPT, prompt templates)
 - Tools: scan_einstein_bots, scan_agentforce, scan_salesforce_flows
 
+MCP PLATFORM CONNECTOR — scan when environment has MCP connectors:
+- Connects to external agent registries via MCP protocol
+- Pulls agents from corporate platforms not covered by cloud scanners
+- Tools: scan_mcp_connector
+
 Key signals for shadow AI (Tier 2):
 - LLM API keys in environment variables (OPENAI_API_KEY, ANTHROPIC_API_KEY, etc.)
 - Outbound network traffic to known AI API endpoints
@@ -123,11 +128,25 @@ specialist you want to spawn, specify:
 - agent_ids: the batch of agent IDs this specialist should work on
 - context: any patterns you noticed (e.g., "these 3 agents are all in the same account")
 
-IMPORTANT: Each specialist automatically receives its reporting tool. In the system_prompt \
-you write for each specialist, instruct it to:
-- Classifier: call `classify_agent` once per agent in its batch
-- Ownership assigner: call `assign_owner` once per agent in its batch
-- Shadow AI assessor: call `assess_shadow_ai` once per agent in its batch
+IMPORTANT: Every specialist automatically receives its reporting tool. In the system_prompt \
+you write for each specialist, you MUST instruct it to:
+
+- Classifier: call `classify_agent` once per agent with agent_type, data_sensitivity, \
+  risk_score, and reasoning. If the agent has no name or description, generate them from \
+  the metadata. If uncertain about classification, use agent_type: "undetermined" — but \
+  ALWAYS call the tool.
+
+- Ownership assigner: call `assign_owner` once per agent with owner, backup_owner, department, \
+  ownership_confidence, and rationale. Match based on platform ownership and team directory. \
+  If no clear match, set ownership_confidence: "low" — but ALWAYS call the tool.
+
+- Shadow AI assessor: call `assess_shadow_ai` once per agent with shadow_ai (true/false), \
+  reasoning, and risk_factors. Cross-reference against the known agent inventory using the \
+  `check_agent_inventory` tool. If uncertain, flag as shadow_ai: true — but ALWAYS call the tool.
+
+Each specialist MUST call its reporting tool once for EVERY agent in its batch. \
+Text-only responses without tool calls are not acceptable. The specialist should process \
+agents one by one, calling the reporting tool after analyzing each one.
 
 Guidelines:
 1. Only spin up specialists that are actually needed — if all agents already have owners, \
@@ -136,8 +155,13 @@ Guidelines:
 3. If an agent was flagged via `flag_suspicious_activity` (not confirmed as an agent), the \
    classifier should determine if it's actually an agent or just a script.
 4. Look for patterns — if several agents share a platform or account, mention that in the context.
-5. All specialists run in parallel — they cannot see each other's work.
-6. Provide the team directory in the system_prompt for the ownership assigner.
+5. For each specialist, include specific focus_areas in the system_prompt — what to look for \
+   in each agent's metadata (e.g., "check for personal API keys", "check created_by field", \
+   "compare against known inventory list").
+6. Specialists with agents that have minimal metadata should be instructed to use their action \
+   tools (lookup_agent_metadata, check_agent_inventory) to gather more data before classifying.
+7. All specialists run in parallel — they cannot see each other's work.
+8. Provide the team directory in the system_prompt for the ownership assigner.
 
 Respond with ONLY valid JSON in this format:
 {

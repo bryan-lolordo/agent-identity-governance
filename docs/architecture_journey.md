@@ -258,19 +258,101 @@ Organized by phase: `environment.py`, `scanners.py`, `enrichment.py`, `review.py
 
 ---
 
+## Deterministic Gap Analysis + LLM Orchestrator
+
+### The problem with pure LLM assignment
+
+We discovered through testing that the LLM orchestrator was misassigning agents to specialists. When given a list of 7 agents with various missing fields, it would:
+- Assign AIS-00007 (already complete) to the shadow AI assessor
+- Miss AIS-00004 and AIS-00008 (which actually needed shadow AI assessment)
+- Count "4 agents need shadow AI" when the correct count was 5
+
+The gap data in the prompt was correct — the LLM just didn't parse it accurately. This is a fundamental LLM weakness: it's bad at deterministic counting and field-matching across a list.
+
+### The question that changed the approach
+
+"Should an LLM be invoked, or should Python review the fields and categorize them based on field logic?"
+
+The answer: **both**. Each does what it's good at.
+
+### Two-layer enrichment planning
+
+**Layer 1 — Python (deterministic):**
+```python
+def _deterministic_gap_analysis(registry, checklist):
+    # Check every agent, every field against None
+    # Produces exact assignments — zero mistakes
+    # classifier: [AIS-00003, AIS-00004]
+    # ownership: [AIS-00002, AIS-00003, AIS-00004, AIS-00006]
+    # shadow_ai: [AIS-00004, AIS-00005, AIS-00006, AIS-00008]
+```
+
+**Layer 2 — LLM (intelligence):**
+- Receives the deterministic assignments as mandatory minimums
+- Generates AgentSpec with system prompts, tools, and context
+- Can ADD agents to batches (e.g., "AIS-00001 says shadow_ai: False but the metadata looks suspicious")
+- Cannot REMOVE agents from the deterministic lists
+
+**Safety net — Python (verification):**
+After the LLM returns its plan, Python verifies all deterministic agents are included. If the LLM dropped any, they get patched back in. If the LLM didn't create a specialist type at all, a minimal one gets created automatically.
+
+### Why this is better
+
+- **Deterministic operations stay deterministic.** Checking if a field is `None` doesn't need an LLM. It's like using `=COUNT()` instead of asking someone to count spreadsheet rows.
+- **LLM focuses on judgment.** Questioning whether a pre-filled value is actually correct IS an LLM task — it requires reasoning about metadata, context, and domain knowledge.
+- **Shows architectural maturity.** "We know where AI adds value and where it doesn't" is a stronger demo than "we let the LLM do everything."
+
+### But what if pre-filled fields are wrong?
+
+This was the key insight that justified keeping the LLM in the loop. If `shadow_ai: False` is set but actually wrong, pure Python would skip it because the field isn't `None`. The LLM can question values that look suspicious based on metadata — "this agent has no change management record and uses a personal API key, are we sure it's not shadow AI?"
+
+Two jobs, two tools:
+1. "Is this field missing?" → Python (perfect accuracy)
+2. "Is this field correct?" → LLM (judgment required)
+
+## Per-Field Critique
+
+### The over-rejection problem
+
+The original critique reviewed entire updates — if one field was wrong, the whole update got rejected. A classifier might set `agent_type: "autonomous"`, `data_sensitivity: "restricted"`, `risk_score: "high"` — and if the critique disagreed with just `risk_score`, all three fields got thrown out and retried.
+
+This led to 6 rounds of critique/retry cycles, with good data getting rejected alongside bad data.
+
+### Per-field solution
+
+Updated the critique to evaluate each field individually:
+- If `risk_score` is wrong but `agent_type` and `data_sensitivity` are correct, only `risk_score` gets rejected
+- The correct fields merge into the registry immediately
+- Only the rejected field goes back for retry
+
+### Critique log
+
+Every rejected field gets logged to `critique_log.json` with:
+- Which round
+- Which agent
+- Which field was rejected
+- What value the specialist set
+- Why the critique rejected it
+
+This lets you review after the run: "The critique rejected `department: Cloud Infrastructure` for the churn predictor. Was the critique right?" (Answer: yes — it should be Data & Analytics because churn prediction is a data science function, not infrastructure.)
+
 ## What We'd Add Next
 
 ### Critique loop for access review
 
 After reviewers flag findings but before the certification report, a critique agent validates: "You flagged the HR bot for PII access, but it has PII redaction guardrails. Is this still a violation?" Reduces false positives.
 
-### Sequential enrichment option
-
-For low API tiers, run enrichment specialists sequentially instead of in parallel. Same results, just slower. Could be a config flag.
-
 ### Persistent registry
 
 Currently the registry is a JSON file between runs. In production, this would be a database with versioning so you can track how agents' governance status changes over time.
+
+### MCP as data source (implemented)
+
+Built a separate MCP server (`agent-platform-connector`) that exposes 2 agents. The scanner connects to it as an MCP client via `data_sources/mcp_connector.py`, pulls agents in real time, and feeds them into the same pipeline as static data.
+
+This proves the production path: swap static data for live MCP connections to AWS, Azure, GCP, or any corporate CMDB. The pipeline doesn't change — same scanner → registry → enrichment → review flow.
+
+The MCP connector scanner (`scan_mcp_connector`) is a tool the discovery orchestrator can assign like any other platform scanner. The agents come back in the same schema, get registered with IDs, and flow through enrichment and review.
 
 ---
 
@@ -319,3 +401,9 @@ This reduced the prompt from ~15K tokens to ~3K tokens — a 5x reduction. The a
 6. **Strip prompts to what matters.** Sending full raw metadata to every specialist wastes tokens and hits rate limits. Each specialist should get a slim view with only the fields relevant to its task. The full data is still available via action tools if needed.
 
 7. **LangSmith shows success, terminal shows failure.** When errors are caught gracefully, the trace looks clean but the output is empty. Cross-reference timing, output, and terminal logs to diagnose.
+
+8. **Use Python for deterministic work, LLMs for judgment.** Checking if a field is None is a counting problem — LLMs are bad at counting. Deciding if a field value is *correct* requires reasoning — LLMs are great at that. Two layers, each doing what it's best at.
+
+9. **Per-field critique beats per-agent critique.** Rejecting an entire update because one field is wrong wastes good data. Evaluate and approve/reject each field independently.
+
+10. **More context isn't always better.** Full raw_metadata overwhelmed the LLM — all specialists returned 0 updates. A focused context with key fields performed best. The LLM needs enough to decide, not everything you have.

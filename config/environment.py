@@ -21,6 +21,9 @@ Cloud Platforms:
   - Salesforce:
       - Org: acme-sf-prod (00D5f000005XkKa)
       - Services: Einstein Bots, Agentforce, Flows
+  - MCP Platform Connector:
+      - External agent registry connected via MCP protocol
+      - May contain agents from internal platforms not covered by cloud scanners
 
 Known registered agents: 4 (hr-benefits-assistant, it-helpdesk-copilot, sales-forecast-agent, customer-support-bot)
 Suspected shadow AI activity: Security team flagged unusual outbound traffic to api.openai.com and anthropic API endpoints from dev and staging accounts.

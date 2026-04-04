@@ -22,7 +22,7 @@ from data_sources.enrichment import (
     CHECK_AGENT_INVENTORY,
     CHECK_DEPLOYMENT_RECORDS,
 )
-from data_sources.environment import TEAM_DIRECTORY
+from config.environment import TEAM_DIRECTORY
 
 logger = logging.getLogger(__name__)
 client = Anthropic()
@@ -60,8 +60,57 @@ def _resolve_tool_call(tool_name: str, tool_input: dict, registry_lookup: dict) 
     return json.dumps(data, indent=2)
 
 
+def _deterministic_gap_analysis(registry: list, checklist: list) -> dict:
+    """Pure Python — deterministically identifies which agents need which specialists.
+
+    No LLM needed. Checks each field against None. Returns exact assignments
+    that guarantee no agent gets missed.
+    """
+    classifier_fields = {"agent_name", "description", "agent_type", "data_sensitivity", "risk_score"}
+    ownership_fields = {"owner", "backup_owner", "department"}
+    shadow_ai_fields = {"shadow_ai"}
+
+    needs_classifier = []
+    needs_ownership = []
+    needs_shadow_ai = []
+    all_gaps = {}
+
+    for agent in registry:
+        agent_id = agent.get("agent_id", "?")
+        agent_name = agent.get("agent_name") or "unnamed"
+        platform = agent.get("platform", "?")
+        missing = [f for f in checklist if agent.get(f) is None]
+
+        if not missing:
+            continue
+
+        all_gaps[agent_id] = {
+            "agent_name": agent_name,
+            "platform": platform,
+            "missing": missing,
+        }
+
+        missing_set = set(missing)
+        if missing_set & classifier_fields:
+            needs_classifier.append(agent_id)
+        if missing_set & ownership_fields:
+            needs_ownership.append(agent_id)
+        if missing_set & shadow_ai_fields:
+            needs_shadow_ai.append(agent_id)
+
+    return {
+        "needs_classifier": needs_classifier,
+        "needs_ownership": needs_ownership,
+        "needs_shadow_ai": needs_shadow_ai,
+        "all_gaps": all_gaps,
+    }
+
+
 def enrichment_orchestrator(state: DiscoveryState) -> dict:
-    """LLM analyzes registry gaps and decides which enrichment specialists to spawn.
+    """Two-layer enrichment planning:
+    1. Python deterministic gap analysis — guarantees no agent is missed
+    2. LLM orchestrator — generates specialist prompts and can ADD agents
+       for value review (e.g., 'this field is filled but looks wrong')
 
     Returns enrichment_plan (list of AgentSpec) and enrichment_reasoning to state.
     """
@@ -69,26 +118,40 @@ def enrichment_orchestrator(state: DiscoveryState) -> dict:
     team_directory = state.get("team_directory", "")
     checklist = state.get("governance_checklist", GOVERNANCE_CHECKLIST)
 
-    # build a gap summary for the orchestrator — show each agent's missing fields
-    gap_summary_lines = []
-    for agent in registry:
-        missing = [field for field in checklist if not agent.get(field)]
-        if missing:
-            agent_id = agent.get("agent_id", "?")
-            agent_name = agent.get("agent_name") or "unnamed"
-            platform = agent.get("platform", "?")
-            gap_summary_lines.append(
-                f"- {agent_id} ({agent_name}, {platform}): missing {', '.join(missing)}"
-            )
+    # LAYER 1: Deterministic gap analysis — no LLM, no mistakes
+    gaps = _deterministic_gap_analysis(registry, checklist)
 
-    if not gap_summary_lines:
+    if not gaps["all_gaps"]:
         logger.info("Enrichment orchestrator: all agents complete, no enrichment needed")
         return {
             "enrichment_plan": None,
             "enrichment_reasoning": "All agents are complete — no enrichment needed.",
         }
 
+    logger.info(
+        "Gap analysis (deterministic): classifier=%d, ownership=%d, shadow_ai=%d",
+        len(gaps["needs_classifier"]),
+        len(gaps["needs_ownership"]),
+        len(gaps["needs_shadow_ai"]),
+    )
+
+    # build gap summary for the LLM
+    gap_summary_lines = []
+    for agent_id, info in gaps["all_gaps"].items():
+        gap_summary_lines.append(
+            f"- {agent_id} ({info['agent_name']}, {info['platform']}): missing {', '.join(info['missing'])}"
+        )
     gap_summary = "\n".join(gap_summary_lines)
+
+    # deterministic assignments for the LLM to include
+    deterministic_assignments = f"""
+DETERMINISTIC ASSIGNMENTS (from Python gap analysis — these are mandatory, do not change them):
+- Classifier MUST include: {gaps['needs_classifier']}
+- Ownership assigner MUST include: {gaps['needs_ownership']}
+- Shadow AI assessor MUST include: {gaps['needs_shadow_ai']}
+
+You may ADD additional agents to any specialist if you believe an existing field value is
+incorrect and should be re-evaluated. But you must NOT remove any agent from the lists above."""
 
     # build available tools description
     all_enrichment_tools = []
@@ -98,12 +161,14 @@ def enrichment_orchestrator(state: DiscoveryState) -> dict:
         f"- {t['name']}: {t['description']}" for t in all_enrichment_tools
     )
 
-    user_message = f"""Analyze the following agent registry gaps and decide which enrichment specialists to spawn.
+    user_message = f"""Generate enrichment specialist plans for the following agents with governance gaps.
 
 Governance checklist (required fields): {', '.join(checklist)}
 
 Agents with gaps:
 {gap_summary}
+
+{deterministic_assignments}
 
 Team directory:
 {team_directory}
@@ -112,6 +177,7 @@ Available enrichment tools you can assign:
 {available_tools_desc}"""
 
     logger.info("Enrichment orchestrator: %d agents have gaps", len(gap_summary_lines))
+    logger.info("Enrichment orchestrator user message:\n%s", user_message)
 
     try:
         response = client.messages.create(
@@ -172,11 +238,72 @@ Available enrichment tools you can assign:
         agent_specs.append(spec)
 
     reasoning = plan.get("reasoning", "")
+
+    # LAYER 2 SAFETY NET: ensure deterministic assignments are included
+    # The LLM may have missed agents — patch them in
+    specialist_map = {
+        "classifier": {"required_ids": set(gaps["needs_classifier"]), "found": False},
+        "ownership": {"required_ids": set(gaps["needs_ownership"]), "found": False},
+        "shadow_ai": {"required_ids": set(gaps["needs_shadow_ai"]), "found": False},
+    }
+
+    for spec in agent_specs:
+        name_lower = spec["name"].lower()
+        for key, info in specialist_map.items():
+            if key in name_lower:
+                info["found"] = True
+                current_ids = set(spec.get("agent_ids", []))
+                missing_ids = info["required_ids"] - current_ids
+                if missing_ids:
+                    logger.info(
+                        "Safety net: adding %d missing agents to '%s': %s",
+                        len(missing_ids),
+                        spec["name"],
+                        sorted(missing_ids),
+                    )
+                    spec["agent_ids"] = sorted(current_ids | info["required_ids"])
+                break
+
+    # if the LLM didn't create a specialist at all, create a minimal one
+    for key, info in specialist_map.items():
+        if not info["found"] and info["required_ids"]:
+            logger.info(
+                "Safety net: LLM didn't create '%s' specialist — adding with %d agents",
+                key,
+                len(info["required_ids"]),
+            )
+            tool_map = {
+                "classifier": ["lookup_agent_metadata", "check_data_sources", "classify_agent"],
+                "ownership": ["lookup_team_directory", "lookup_account_owner", "assign_owner"],
+                "shadow_ai": ["check_agent_inventory", "check_deployment_records", "assess_shadow_ai"],
+            }
+            prompt_map = {
+                "classifier": "You are a Classification Specialist. Call `classify_agent` once for EVERY agent in your batch with agent_type, data_sensitivity, risk_score. Generate agent_name and description if missing.",
+                "ownership": f"You are an Ownership Specialist. Call `assign_owner` once for EVERY agent in your batch. Use the team directory to match owners.\n\nTeam directory:\n{team_directory}",
+                "shadow_ai": "You are a Shadow AI Specialist. Call `assess_shadow_ai` once for EVERY agent in your batch. Use `check_agent_inventory` and `check_deployment_records` to determine if agents are registered.",
+            }
+            agent_specs.append({
+                "name": f"{key}_assessor" if key == "shadow_ai" else f"{key}",
+                "role": f"Fill missing {key} fields",
+                "system_prompt": prompt_map[key],
+                "tools": tool_map[key],
+                "agent_ids": sorted(info["required_ids"]),
+                "context": "Added by deterministic safety net",
+            })
+
     logger.info(
         "Enrichment orchestrator planned %d specialists: %s",
         len(agent_specs),
         [s["name"] for s in agent_specs],
     )
+    for spec in agent_specs:
+        logger.info(
+            "Specialist '%s' — %d agents, tools: %s\nSystem prompt: %s",
+            spec["name"],
+            len(spec.get("agent_ids", [])),
+            spec["tools"],
+            spec["system_prompt"][:500],
+        )
 
     return {
         "enrichment_plan": agent_specs,
@@ -233,46 +360,11 @@ def execute_enrichment(state: dict) -> dict:
     registry_lookup = state.get("registry_lookup", {})
     team_directory = state.get("team_directory", "")
 
-    # build context — include key raw_metadata fields for classification
-    # but strip verbose fields (full ARNs, guardrail configs) to keep prompts focused
+    # build context about the agents this specialist is working on
     assigned_agents = []
     for agent_id in agent.get("agent_ids", []):
         if agent_id in registry_lookup:
-            full_agent = registry_lookup[agent_id]
-            metadata = full_agent.get("raw_metadata", {})
-            if not isinstance(metadata, dict):
-                metadata = {}
-
-            key_metadata = {}
-            for key in [
-                "function_name", "endpoint_name", "workflow_name", "bot_name",
-                "resource_type", "runtime", "status", "trigger",
-                "environment_variables_flagged", "tags", "labels",
-                "created_by", "description", "note",
-                "suspicious_flag", "suspicion_reason", "resource_identifier",
-                "foundation_model", "ai_model", "einstein_model", "model",
-                "interaction_logging", "audit_logging", "data_capture_enabled",
-            ]:
-                if key in metadata and metadata[key]:
-                    key_metadata[key] = metadata[key]
-
-            slim_agent = {
-                "agent_id": full_agent.get("agent_id"),
-                "platform": full_agent.get("platform"),
-                "agent_name": full_agent.get("agent_name"),
-                "description": full_agent.get("description"),
-                "permissions": full_agent.get("permissions"),
-                "data_access": full_agent.get("data_access"),
-                "invokers": full_agent.get("invokers"),
-                "agent_type": full_agent.get("agent_type"),
-                "data_sensitivity": full_agent.get("data_sensitivity"),
-                "risk_score": full_agent.get("risk_score"),
-                "shadow_ai": full_agent.get("shadow_ai"),
-                "owner": full_agent.get("owner"),
-                "department": full_agent.get("department"),
-                "key_metadata": key_metadata,
-            }
-            assigned_agents.append(slim_agent)
+            assigned_agents.append(registry_lookup[agent_id])
 
     agents_context = json.dumps(assigned_agents, indent=2, default=str)
 
@@ -284,11 +376,9 @@ def execute_enrichment(state: dict) -> dict:
 Team directory (for ownership assignment):
 {team_directory}""" if needs_directory else ""
 
-    user_message = f"""You have been assigned {len(assigned_agents)} agents to process.
-You MUST call the reporting tool exactly {len(assigned_agents)} times — once for each agent listed below.
-Do not stop until every agent has been processed.
+    user_message = f"""Process the following agents. Call the appropriate reporting tool once per agent.
 
-Agents assigned to you ({len(assigned_agents)} total):
+Agents assigned to you:
 {agents_context}
 {directory_section}"""
 
@@ -362,11 +452,14 @@ Agents assigned to you ({len(assigned_agents)} total):
                     update["shadow_ai"] = inp.get("shadow_ai")
 
                 enrichment_updates.append(update)
+                # log the full update so we can review first-pass results
+                update_details = {k: v for k, v in update.items() if k != "agent_id" and v is not None}
                 logger.info(
-                    "Enrichment '%s' updated %s via %s",
+                    "Enrichment '%s' updated %s via %s: %s",
                     agent["name"],
                     inp.get("agent_id", "?"),
                     tc.name,
+                    json.dumps(update_details, default=str),
                 )
 
                 tool_results.append({
@@ -441,26 +534,33 @@ def critique_enrichments(state: DiscoveryState) -> dict:
 
     prompt = f"""You are an Enrichment Quality Reviewer. Evaluate whether these enrichment updates are accurate.
 
-For each update, check:
-1. Does the agent_type match what the agent actually does? (e.g., a scheduled cron job shouldn't be "autonomous")
-2. Does the risk_score match the agent's actual permissions and data access? (e.g., read-only log access shouldn't be "critical")
-3. Is the shadow_ai classification correct? (check if it was in the known inventory)
-4. Is the ownership assignment reasonable for the platform/function?
-5. Does the data_sensitivity match what the agent can actually access?
+Review EACH FIELD individually — do not reject an entire update if only one field is wrong.
+
+For each field in each update, check:
+1. agent_type: Does it match what the agent actually does? (e.g., a scheduled cron job shouldn't be "autonomous")
+2. data_sensitivity: Does it match what data the agent can actually access?
+3. risk_score: Does it match the agent's actual permissions and data access? (read-only log access shouldn't be "critical")
+4. shadow_ai: Is it correct? (check if the agent was in the known inventory)
+5. owner/backup_owner/department: Is the assignment reasonable for the platform/function?
+6. agent_name/description: Are they accurate based on the metadata?
 
 ENRICHMENT UPDATES TO REVIEW:
 {review_text}
 
-Respond with ONLY valid JSON:
+Respond with ONLY valid JSON. For each agent, list only the REJECTED FIELDS — fields not listed are approved:
 {{
     "reviews": [
         {{
             "agent_id": "AIS-XXXXX",
-            "approved": true/false,
-            "feedback": "explanation if rejected, null if approved"
+            "rejected_fields": [
+                {{"field": "risk_score", "value": "high", "feedback": "Should be critical — agent has PII access"}}
+            ]
         }}
     ]
-}}"""
+}}
+
+If ALL fields for an agent are correct, use an empty rejected_fields list:
+{{"agent_id": "AIS-XXXXX", "rejected_fields": []}}"""
 
     try:
         response = client.messages.create(
@@ -500,34 +600,86 @@ Respond with ONLY valid JSON:
             "enrichment_retry_count": retry_count,
         }
 
-    # split into approved and rejected
+    # split per-field: approved fields go through, rejected fields get retried
     review_lookup = {r["agent_id"]: r for r in reviews}
     approved = []
     rejected = []
+    critique_log_entries = []
 
     for update in updates:
         agent_id = update.get("agent_id", "")
-        review = review_lookup.get(agent_id, {"approved": True})
+        review = review_lookup.get(agent_id, {"rejected_fields": []})
+        rejected_fields = review.get("rejected_fields", [])
+        rejected_field_names = {rf["field"] for rf in rejected_fields}
 
-        if review.get("approved", True):
-            approved.append(update)
-        else:
+        # split update into approved and rejected fields
+        approved_update = {"agent_id": agent_id}
+        rejected_update = {"agent_id": agent_id}
+        has_approved = False
+        has_rejected = False
+
+        for field, value in update.items():
+            if field == "agent_id":
+                continue
+            if value is None:
+                continue
+            if field in rejected_field_names:
+                rejected_update[field] = value
+                has_rejected = True
+            else:
+                approved_update[field] = value
+                has_approved = True
+
+        if has_approved:
+            approved.append(approved_update)
+        if has_rejected:
             rejected.append({
-                "update": update,
-                "feedback": review.get("feedback", "No feedback provided"),
+                "update": rejected_update,
+                "feedback": "; ".join(
+                    f"{rf['field']}: {rf.get('feedback', 'no reason')}"
+                    for rf in rejected_fields
+                ),
             })
 
+        # log each rejected field
+        for rf in rejected_fields:
+            critique_log_entries.append({
+                "round": retry_count + 1,
+                "agent_id": agent_id,
+                "field": rf.get("field"),
+                "value": rf.get("value"),
+                "feedback": rf.get("feedback"),
+            })
+
+    # save critique log to file
+    log_path = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "critique_log.json")
+    existing_log = []
+    if os.path.exists(log_path):
+        try:
+            with open(log_path, "r") as f:
+                existing_log = json.load(f)
+        except (json.JSONDecodeError, IOError):
+            existing_log = []
+    existing_log.extend(critique_log_entries)
+    with open(log_path, "w") as f:
+        json.dump(existing_log, f, indent=2, default=str)
+
+    approved_count = sum(len([k for k in a if k != "agent_id"]) for a in approved)
+    rejected_count = len(critique_log_entries)
+
     logger.info(
-        "Critique: %d approved, %d rejected (retry %d)",
-        len(approved),
-        len(rejected),
+        "Critique: %d fields approved, %d fields rejected (retry %d)",
+        approved_count,
+        rejected_count,
         retry_count,
     )
-    for r in rejected:
+    for entry in critique_log_entries:
         logger.info(
-            "  Rejected %s: %s",
-            r["update"].get("agent_id", "?"),
-            r["feedback"][:100],
+            "  Rejected %s.%s = %s: %s",
+            entry["agent_id"],
+            entry["field"],
+            entry["value"],
+            entry["feedback"],
         )
 
     return {
@@ -607,6 +759,9 @@ def merge_enrichments(state: DiscoveryState) -> dict:
     checklist = state.get("governance_checklist", GOVERNANCE_CHECKLIST)
 
     logger.info("Merge: applying %d enrichment updates to %d agents", len(updates), len(registry))
+    for u in updates:
+        fields = {k: v for k, v in u.items() if k != "agent_id" and v is not None}
+        logger.info("  Merge update: %s → %s", u.get("agent_id", "?"), list(fields.keys()))
 
     # build lookup by agent_id
     lookup = {agent["agent_id"]: agent for agent in registry}

@@ -32,13 +32,13 @@ async def handle_registry_resource(**kwargs) -> str:
 
 async def handle_policies_resource(**kwargs) -> str:
     """Return the security policies."""
-    from data_sources.environment import SECURITY_POLICIES
+    from config.environment import SECURITY_POLICIES
     return json.dumps({"policies": SECURITY_POLICIES})
 
 
 async def handle_team_directory_resource(**kwargs) -> str:
     """Return the team directory."""
-    from data_sources.environment import TEAM_DIRECTORY
+    from config.environment import TEAM_DIRECTORY
     return json.dumps({"team_directory": TEAM_DIRECTORY})
 
 

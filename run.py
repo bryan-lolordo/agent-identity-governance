@@ -27,7 +27,7 @@ logging.basicConfig(
 
 from discovery.graph import graph_local as discovery_graph
 from access_review.graph import graph_local as review_graph
-from data_sources.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
+from config.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
 from state import GOVERNANCE_CHECKLIST
 
 

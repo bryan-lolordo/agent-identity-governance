@@ -106,33 +106,27 @@ def register_agents(state: DiscoveryState) -> dict:
     for i, finding in enumerate(unique_findings, start=1):
         agent_id = f"AIS-{i:05d}"
 
-        # extract pre-filled governance fields from raw_metadata if present
-        metadata = finding.get("raw_metadata", {})
-        if not isinstance(metadata, dict):
-            metadata = {}
-        gov = metadata.get("governance", {})
-
         registered: RegisteredAgent = {
             # identity
             "agent_id": agent_id,
             "platform": finding.get("platform", "unknown"),
             "discovered_by": finding.get("discovered_by", "unknown"),
-            "raw_metadata": metadata,
+            "raw_metadata": finding.get("raw_metadata", {}),
             # from scanner (may be None)
             "agent_name": finding.get("agent_name"),
             "description": finding.get("description"),
             "permissions": finding.get("permissions"),
             "data_access": finding.get("data_access"),
             "invokers": finding.get("invokers"),
-            # enrichment fields — pre-filled from governance block if available
-            "agent_type": gov.get("agent_type"),
-            "data_sensitivity": gov.get("data_sensitivity"),
-            "risk_score": gov.get("risk_score"),
-            "shadow_ai": gov.get("shadow_ai"),
-            "owner": gov.get("owner"),
-            "backup_owner": gov.get("backup_owner"),
-            "department": gov.get("department"),
-            "ownership_confidence": gov.get("ownership_confidence"),
+            # enrichment fields — pre-filled if the platform provided them
+            "agent_type": finding.get("agent_type"),
+            "data_sensitivity": finding.get("data_sensitivity"),
+            "risk_score": finding.get("risk_score"),
+            "shadow_ai": finding.get("shadow_ai"),
+            "owner": finding.get("owner"),
+            "backup_owner": finding.get("backup_owner"),
+            "department": finding.get("department"),
+            "ownership_confidence": finding.get("ownership_confidence"),
         }
         registry.append(registered)
         logger.info(

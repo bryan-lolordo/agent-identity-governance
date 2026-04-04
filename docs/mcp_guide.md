@@ -155,19 +155,52 @@ Claude calls `run_access_review` which triggers Graph 2 — orchestrator, parall
 
 ---
 
+### Flow 10: External Platform Connector
+
+A separate MCP server (`agent-platform-connector`) simulates a corporate platform with 2 agents. Claude Desktop connects to both MCP servers and bridges them.
+
+**Prompt:** "List the agents from the platform connector"
+
+Claude calls `list_agents` on the external MCP server and returns the 2 agents with their metadata.
+
+![External MCP — List Agents](screenshots/08_external_mcp_list.png)
+
+---
+
+### Flow 11: Cross-Platform Governance Check
+
+**Prompt:** "Check the governance status of those 2 agents — what fields are they missing?"
+
+Claude analyzes the external agents against the governance checklist, identifying gaps and flagging shadow AI signals.
+
+![External MCP — Governance Check](screenshots/09_external_mcp_governance.png)
+
+---
+
+### Flow 12: Remediate External Agents
+
+**Prompt:** "The candidate-screener looks like shadow AI. Set shadow_ai to true, agent_type to autonomous, data_sensitivity to restricted, risk_score to high. Assign it to Emily Davis in HR."
+
+Claude uses the `update_agent` tool to fill in the governance gaps on the external agent, bringing it into compliance.
+
+<!-- TODO: Add remediation screenshot -->
+
+---
+
 ## The Governance Workflow
 
 The MCP server enables a complete conversational governance workflow:
 
 ```
-1. "Scan my environment"           → run_discovery
-2. "What did you find?"            → get_governance_status
-3. "Tell me about this risky one"  → get_agent + risk analysis
-4. "Fix the ownership"             → update_agent
-5. "Check status again"            → get_governance_status
-6. "Review access for all agents"  → run_access_review
-7. "Summarize for my CISO"         → executive_summary prompt
-8. "Write a remediation plan"      → remediation_plan prompt
+1. "Scan my environment"               → run_discovery
+2. "What did you find?"                 → get_governance_status
+3. "Tell me about this risky one"       → get_agent + risk analysis
+4. "Fix the ownership"                  → update_agent
+5. "Check status again"                 → get_governance_status
+6. "Review access for all agents"       → run_access_review
+7. "Summarize for my CISO"              → executive_summary prompt
+8. "Write a remediation plan"           → remediation_plan prompt
+9. "Pull agents from platform connector" → external MCP → governance check
 ```
 
 This is the value prop: security teams interact with the governance system through natural language instead of dashboards and forms.

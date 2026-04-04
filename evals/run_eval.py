@@ -29,7 +29,7 @@ from langsmith.evaluation import evaluate
 
 from discovery.graph import graph as discovery_graph
 from access_review.graph import graph as review_graph
-from data_sources.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
+from config.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
 from state import GOVERNANCE_CHECKLIST
 from evals.dataset import create_or_get_dataset
 from evals.evaluators import (

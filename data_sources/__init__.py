@@ -7,7 +7,7 @@ Organized by phase:
 - enrichment.py   — enrichment tool responses (inventory, deployment records, data sources)
 - review.py       — access review tool responses (invokers, invoker permissions)
 """
-from data_sources.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
+from config.environment import ENVIRONMENT_CONFIG, TEAM_DIRECTORY, SECURITY_POLICIES
 from data_sources.scanners import (
     SCAN_BEDROCK_AGENTS,
     SCAN_LAMBDA_FUNCTIONS,

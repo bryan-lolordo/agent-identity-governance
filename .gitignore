@@ -11,6 +11,7 @@ venv/
 
 # Runtime outputs
 registry_output.json
+critique_log.json
 
 # LangSmith traces
 langsmith_traces/
