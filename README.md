@@ -178,8 +178,32 @@ The data sources include 9 AI agents + 2 false positives designed to test every 
 | it-helpdesk-copilot | Azure Copilot Studio | Governed but over-permissioned (HR data access) |
 | contract-summarizer | Azure Logic App | Shadow AI, no owner, no approval |
 | customer-support-bot | GCP Vertex AI | Indirect access — 50 reps gain billing data access |
-| log-analyzer | GCP Cloud Function | Shadow AI, low risk (logs only) |
-| sales-forecast-agent | Salesforce Agentforce | Clean, governed, appropriate access |
 | case-routing-bot | Salesforce Einstein | Over-permissioned + policy violations |
 | pdf-thumbnail-generator | AWS Lambda | False positive — utility script, not an agent |
-| slack-standup-reminder | AWS Lambda | False positive — cron job, not an agent |
+
+## MCP Server
+
+The system is also exposed as an MCP server for conversational interaction through Claude Desktop.
+
+**Tools:**
+| Tool | What it does |
+|---|---|
+| `run_discovery` | Run the full discovery & enrichment pipeline |
+| `run_access_review` | Run access review against the registry |
+| `get_agent` | Look up a specific agent by ID |
+| `get_governance_status` | Check which agents have governance gaps |
+| `update_agent` | Update fields on an agent (owner, risk_score, etc.) |
+
+**Resources:** Agent registry, security policies, team directory, governance checklist
+
+**Prompts:** Agent risk analysis, executive summary, remediation plan
+
+See [docs/mcp_guide.md](docs/mcp_guide.md) for a full walkthrough with screenshots.
+
+<!-- MCP SCREENSHOTS -->
+<!-- TODO: Add screenshots from Claude Desktop showing:
+  1. Governance status check
+  2. Agent risk analysis
+  3. Updating an agent
+  4. Before/after governance status
+-->
