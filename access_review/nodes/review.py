@@ -197,14 +197,15 @@ def route_to_reviewers(state: AccessReviewState) -> list[Send]:
 
     registry_lookup = {agent["agent_id"]: agent for agent in registry}
 
-    return [
-        Send("execute_reviewer", {
+    sends = []
+    for i, spec in enumerate(review_specs):
+        sends.append(Send("execute_reviewer", {
             "agent_spec": spec,
             "registry_lookup": registry_lookup,
             "security_policies": policies,
-        })
-        for spec in review_specs
-    ]
+            "stagger_delay": i * 30,
+        }))
+    return sends
 
 
 def execute_reviewer(state: dict) -> dict:
@@ -214,19 +215,43 @@ def execute_reviewer(state: dict) -> dict:
     - Action tools (get_agent_permissions, etc.) → return data
     - Reporting tools (flag_excessive_permissions, etc.) → extract findings
     """
+    import time
+
     agent: AgentSpec = state.get("agent_spec")
     if not agent:
         logger.error("No agent_spec in Send payload")
         return {"review_findings": []}
 
+    # stagger parallel reviewers to avoid rate limits on lower API tiers
+    stagger = state.get("stagger_delay", 0)
+    if stagger > 0:
+        logger.info("Reviewer '%s' waiting %ds to stagger API calls", agent.get("name", "?"), stagger)
+        time.sleep(stagger)
+
     registry_lookup = state.get("registry_lookup", {})
     policies = state.get("security_policies", "")
 
-    # build context about assigned agents
+    # build slim context — reviewers need permissions and access, not full raw_metadata
     assigned_agents = []
     for agent_id in agent.get("agent_ids", []):
         if agent_id in registry_lookup:
-            assigned_agents.append(registry_lookup[agent_id])
+            full_agent = registry_lookup[agent_id]
+            slim_agent = {
+                "agent_id": full_agent.get("agent_id"),
+                "platform": full_agent.get("platform"),
+                "agent_name": full_agent.get("agent_name"),
+                "description": full_agent.get("description"),
+                "permissions": full_agent.get("permissions"),
+                "data_access": full_agent.get("data_access"),
+                "invokers": full_agent.get("invokers"),
+                "agent_type": full_agent.get("agent_type"),
+                "data_sensitivity": full_agent.get("data_sensitivity"),
+                "risk_score": full_agent.get("risk_score"),
+                "shadow_ai": full_agent.get("shadow_ai"),
+                "owner": full_agent.get("owner"),
+                "department": full_agent.get("department"),
+            }
+            assigned_agents.append(slim_agent)
 
     agents_context = json.dumps(assigned_agents, indent=2, default=str)
 

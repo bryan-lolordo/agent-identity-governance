@@ -20,13 +20,6 @@ GET_AGENT_INVOKERS = {
             {"identity": "support-leads@acme.com", "count": 5, "access_method": "Support Console"},
         ],
     },
-    "sales-forecast-agent": {
-        "invokers": [
-            {"identity": "Sales Manager role", "count": 12, "access_method": "Salesforce"},
-            {"identity": "Sales Director role", "count": 4, "access_method": "Salesforce"},
-            {"identity": "VP of Sales", "count": 1, "access_method": "Salesforce"},
-        ],
-    },
     "case-routing-bot": {
         "invokers": [
             {"identity": "Support Agent profile", "count": 45, "access_method": "Web Chat / Email-to-Case"},
@@ -96,40 +89,6 @@ GET_INVOKER_PERMISSIONS = {
             "Read: billing.payment_methods",
             "Read: billing.customer_accounts",
         ],
-    },
-    # --- Sales Forecast Agent invokers ---
-    "Sales Manager role": {
-        "direct_permissions": [
-            "Read: Opportunity (own team)",
-            "Write: Opportunity (own team)",
-            "Read: Account (own team)",
-            "Read: Forecast__c (own team)",
-        ],
-        "does_not_have": [
-            "Read: Opportunity (all teams)",
-            "Write: Forecast__c (company-wide)",
-        ],
-    },
-    "Sales Director role": {
-        "direct_permissions": [
-            "Read: Opportunity (all teams)",
-            "Write: Opportunity (all teams)",
-            "Read: Account (all)",
-            "Read: Forecast__c (all)",
-            "Write: Forecast__c (own region)",
-        ],
-        "does_not_have": [
-            "Write: Forecast__c (company-wide)",
-        ],
-    },
-    "VP of Sales": {
-        "direct_permissions": [
-            "Read: Opportunity (all)",
-            "Read: Account (all)",
-            "Read: Forecast__c (all)",
-            "Write: Forecast__c (all)",
-        ],
-        "does_not_have": [],
     },
     # --- Case Routing Bot invokers ---
     "Support Agent profile": {

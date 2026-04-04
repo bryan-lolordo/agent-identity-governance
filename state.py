@@ -125,6 +125,11 @@ class DiscoveryState(TypedDict):
     enrichment_reasoning: Annotated[str | None, take_last]               # gap analysis summary
     enrichment_updates: Annotated[list[EnrichmentUpdate], operator.add]  # from specialists
 
+    # --- Phase 3b: Enrichment critique ---
+    approved_updates: Annotated[list[EnrichmentUpdate] | None, take_last]   # updates that passed critique
+    rejected_updates: Annotated[list[dict] | None, take_last]               # updates that failed + feedback
+    enrichment_retry_count: int                                              # how many critique rounds so far
+
     # --- Governance ---
     governance_checklist: list[str]                                       # static required fields — initialize with GOVERNANCE_CHECKLIST
     unresolved_gaps: list[dict] | None                                   # agents still incomplete after enrichment

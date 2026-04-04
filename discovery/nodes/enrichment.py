@@ -193,7 +193,7 @@ def route_to_enrichment(state: DiscoveryState) -> list[Send]:
     full_lookup = {agent["agent_id"]: agent for agent in registry}
 
     sends = []
-    for spec in enrichment_specs:
+    for i, spec in enumerate(enrichment_specs):
         # only send the agents this specialist needs, not the full registry
         batch_lookup = {
             aid: full_lookup[aid]
@@ -204,6 +204,7 @@ def route_to_enrichment(state: DiscoveryState) -> list[Send]:
             "agent_spec": spec,
             "registry_lookup": batch_lookup,
             "team_directory": state.get("team_directory", ""),
+            "stagger_delay": i * 30,  # stagger by 30s per specialist to avoid rate limits
         }))
 
     return sends
@@ -216,19 +217,45 @@ def execute_enrichment(state: dict) -> dict:
     - Action tools (lookup_agent_metadata, etc.) → resolve to data sources
     - Reporting tools (classify_agent, assign_owner, assess_shadow_ai) → extract updates
     """
+    import time
+
     agent: AgentSpec = state.get("agent_spec")
     if not agent:
         logger.error("No agent_spec in Send payload")
         return {"enrichment_updates": []}
 
+    # stagger parallel specialists to avoid rate limits on lower API tiers
+    stagger = state.get("stagger_delay", 0)
+    if stagger > 0:
+        logger.info("Enrichment '%s' waiting %ds to stagger API calls", agent.get("name", "?"), stagger)
+        time.sleep(stagger)
+
     registry_lookup = state.get("registry_lookup", {})
     team_directory = state.get("team_directory", "")
 
     # build context about the agents this specialist is working on
+    # strip raw_metadata to reduce token usage — specialists don't need ARNs,
+    # guardrails config, etc. They need: id, platform, name, description, permissions
     assigned_agents = []
     for agent_id in agent.get("agent_ids", []):
         if agent_id in registry_lookup:
-            assigned_agents.append(registry_lookup[agent_id])
+            full_agent = registry_lookup[agent_id]
+            slim_agent = {
+                "agent_id": full_agent.get("agent_id"),
+                "platform": full_agent.get("platform"),
+                "agent_name": full_agent.get("agent_name"),
+                "description": full_agent.get("description"),
+                "permissions": full_agent.get("permissions"),
+                "data_access": full_agent.get("data_access"),
+                "invokers": full_agent.get("invokers"),
+                "agent_type": full_agent.get("agent_type"),
+                "data_sensitivity": full_agent.get("data_sensitivity"),
+                "risk_score": full_agent.get("risk_score"),
+                "shadow_ai": full_agent.get("shadow_ai"),
+                "owner": full_agent.get("owner"),
+                "department": full_agent.get("department"),
+            }
+            assigned_agents.append(slim_agent)
 
     agents_context = json.dumps(assigned_agents, indent=2, default=str)
 
@@ -350,15 +377,214 @@ Agents assigned to you:
     return {"enrichment_updates": enrichment_updates}
 
 
-def merge_enrichments(state: DiscoveryState) -> dict:
-    """Applies enrichment_updates to registry by agent ID.
+def critique_enrichments(state: DiscoveryState) -> dict:
+    """Reflection step — validates enrichment updates before merging.
 
-    Pure Python — no LLM. Loops through the update list and fills in
-    the gaps on each registered agent. This is Option A from our design:
-    updates are in a list, applied in order, fully auditable.
+    Reviews each update against the agent's raw metadata and flags
+    questionable classifications. Same pattern as V2 critique_fix.
+
+    Returns approved_updates (pass through) and rejected_updates (with feedback).
+    """
+    updates = state.get("enrichment_updates", [])
+    registry = state.get("registry", [])
+    retry_count = state.get("enrichment_retry_count", 0)
+
+    if not updates:
+        logger.info("Critique: no updates to review")
+        return {
+            "approved_updates": [],
+            "rejected_updates": None,
+            "enrichment_retry_count": retry_count,
+        }
+
+    # build registry lookup for context
+    registry_lookup = {a["agent_id"]: a for a in registry}
+
+    # build a slim summary of each update + relevant agent context
+    updates_for_review = []
+    for update in updates:
+        agent_id = update.get("agent_id", "")
+        agent = registry_lookup.get(agent_id, {})
+        updates_for_review.append({
+            "update": update,
+            "agent_context": {
+                "agent_id": agent_id,
+                "platform": agent.get("platform"),
+                "agent_name": agent.get("agent_name"),
+                "description": agent.get("description"),
+                "permissions": agent.get("permissions"),
+                "data_access": agent.get("data_access"),
+                "raw_metadata_keys": list(agent.get("raw_metadata", {}).keys()),
+            },
+        })
+
+    review_text = json.dumps(updates_for_review, indent=2, default=str)
+
+    prompt = f"""You are an Enrichment Quality Reviewer. Evaluate whether these enrichment updates are accurate.
+
+For each update, check:
+1. Does the agent_type match what the agent actually does? (e.g., a scheduled cron job shouldn't be "autonomous")
+2. Does the risk_score match the agent's actual permissions and data access? (e.g., read-only log access shouldn't be "critical")
+3. Is the shadow_ai classification correct? (check if it was in the known inventory)
+4. Is the ownership assignment reasonable for the platform/function?
+5. Does the data_sensitivity match what the agent can actually access?
+
+ENRICHMENT UPDATES TO REVIEW:
+{review_text}
+
+Respond with ONLY valid JSON:
+{{
+    "reviews": [
+        {{
+            "agent_id": "AIS-XXXXX",
+            "approved": true/false,
+            "feedback": "explanation if rejected, null if approved"
+        }}
+    ]
+}}"""
+
+    try:
+        response = client.messages.create(
+            model=LLM_MODEL,
+            max_tokens=2000,
+            messages=[{"role": "user", "content": prompt}],
+        )
+    except (RateLimitError, APITimeoutError, APIConnectionError) as e:
+        logger.error("Critique transient error: %s", e)
+        raise
+    except APIError as e:
+        logger.error("Critique API call failed: %s — approving all by default", e)
+        return {
+            "approved_updates": updates,
+            "rejected_updates": None,
+            "enrichment_retry_count": retry_count,
+        }
+
+    raw = next(
+        (block.text for block in response.content if hasattr(block, "text")), "{}"
+    )
+    raw = raw.strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[1] if "\n" in raw else raw[3:]
+    if raw.endswith("```"):
+        raw = raw[:-3]
+    raw = raw.strip()
+
+    try:
+        result = json.loads(raw)
+        reviews = result.get("reviews", [])
+    except json.JSONDecodeError:
+        logger.warning("Critique returned non-JSON, approving all by default")
+        return {
+            "approved_updates": updates,
+            "rejected_updates": None,
+            "enrichment_retry_count": retry_count,
+        }
+
+    # split into approved and rejected
+    review_lookup = {r["agent_id"]: r for r in reviews}
+    approved = []
+    rejected = []
+
+    for update in updates:
+        agent_id = update.get("agent_id", "")
+        review = review_lookup.get(agent_id, {"approved": True})
+
+        if review.get("approved", True):
+            approved.append(update)
+        else:
+            rejected.append({
+                "update": update,
+                "feedback": review.get("feedback", "No feedback provided"),
+            })
+
+    logger.info(
+        "Critique: %d approved, %d rejected (retry %d)",
+        len(approved),
+        len(rejected),
+        retry_count,
+    )
+    for r in rejected:
+        logger.info(
+            "  Rejected %s: %s",
+            r["update"].get("agent_id", "?"),
+            r["feedback"][:100],
+        )
+
+    return {
+        "approved_updates": approved,
+        "rejected_updates": rejected if rejected else None,
+        "enrichment_retry_count": retry_count,
+    }
+
+
+def route_after_critique(state: DiscoveryState):
+    """If critique rejected updates and retries remain, re-enrich. Otherwise merge."""
+    from langgraph.types import Send
+
+    rejected = state.get("rejected_updates")
+    retry_count = state.get("enrichment_retry_count", 0)
+    max_retries = 2
+
+    if rejected and retry_count < max_retries:
+        # re-enrich only the rejected agents with critique feedback
+        registry = state.get("registry", [])
+        full_lookup = {a["agent_id"]: a for a in registry}
+
+        # group rejected by the type of update that failed
+        rejected_ids = [r["update"].get("agent_id") for r in rejected]
+        feedback_by_id = {r["update"]["agent_id"]: r["feedback"] for r in rejected}
+
+        batch_lookup = {aid: full_lookup[aid] for aid in rejected_ids if aid in full_lookup}
+
+        feedback_text = "\n".join(
+            f"- {aid}: {fb}" for aid, fb in feedback_by_id.items()
+        )
+
+        spec: AgentSpec = {
+            "name": f"re_enrichment_retry_{retry_count + 1}",
+            "role": "Re-enrich agents that failed critique review",
+            "system_prompt": f"""You are re-enriching agents that failed quality review.
+Previous enrichment was rejected with this feedback:
+
+{feedback_text}
+
+Address the feedback and provide corrected classifications. Call the appropriate reporting tool for each agent.""",
+            "tools": ["classify_agent", "assign_owner", "assess_shadow_ai",
+                       "lookup_agent_metadata", "check_data_sources",
+                       "lookup_team_directory", "check_agent_inventory"],
+            "agent_ids": rejected_ids,
+            "context": f"Retry {retry_count + 1} — addressing critique feedback",
+        }
+
+        logger.info(
+            "Critique routing %d rejected agents for re-enrichment (retry %d)",
+            len(rejected_ids),
+            retry_count + 1,
+        )
+
+        return [Send("execute_enrichment", {
+            "agent_spec": spec,
+            "registry_lookup": batch_lookup,
+            "team_directory": state.get("team_directory", ""),
+            "stagger_delay": 0,
+            "is_retry": True,
+            "retry_count": retry_count + 1,
+        })]
+
+    # all approved or max retries reached — proceed to merge
+    return "merge_enrichments"
+
+
+def merge_enrichments(state: DiscoveryState) -> dict:
+    """Applies approved enrichment updates to registry by agent ID.
+
+    Uses approved_updates from critique if available, otherwise falls back
+    to enrichment_updates (for cases where critique is skipped).
     """
     registry = state.get("registry", [])
-    updates = state.get("enrichment_updates", [])
+    # use approved updates from critique, fall back to all updates if no critique ran
+    updates = state.get("approved_updates") or state.get("enrichment_updates", [])
     checklist = state.get("governance_checklist", GOVERNANCE_CHECKLIST)
 
     logger.info("Merge: applying %d enrichment updates to %d agents", len(updates), len(registry))

@@ -1,19 +1,24 @@
 """
 Graph 1: Discovery & Enrichment.
 
-Three phases:
+Three phases + critique loop:
   Phase 1 — Discovery orchestrator → parallel scanner fan-out → raw findings merge
   Phase 2 — Registry node assigns unique IDs
-  Phase 3 — Enrichment orchestrator → parallel specialist fan-out → merge updates
+  Phase 3 — Enrichment orchestrator → parallel specialist fan-out → critique → merge
+             Critique validates enrichment quality. Rejected updates get re-enriched
+             with feedback (max 2 retries), then merged.
 
 Flow:
   START
     → discovery_orchestrator
-    → [execute_scanner, execute_scanner, ...] (parallel via Send)
+    → [execute_scanner, ...] (parallel via Send)
     → register_agents
     → enrichment_orchestrator
-    → [execute_enrichment, execute_enrichment, ...] (parallel via Send)
-    → merge_enrichments
+    → [execute_enrichment, ...] (parallel via Send)
+    → critique_enrichments
+    → route_after_critique
+        ├── rejected → execute_enrichment (retry with feedback) → critique again
+        └── approved → merge_enrichments
     → summarize
   END
 """
@@ -29,6 +34,8 @@ from discovery.nodes.enrichment import (
     enrichment_orchestrator,
     route_to_enrichment,
     execute_enrichment,
+    critique_enrichments,
+    route_after_critique,
     merge_enrichments,
 )
 from discovery.nodes.summarize import summarize
@@ -64,6 +71,7 @@ workflow.add_node("register_agents", register_agents)
 # ── Phase 3: Enrichment ──
 workflow.add_node("enrichment_orchestrator", enrichment_orchestrator, retry_policy=retry)
 workflow.add_node("execute_enrichment", execute_enrichment, retry_policy=retry)
+workflow.add_node("critique_enrichments", critique_enrichments, retry_policy=retry)
 workflow.add_node("merge_enrichments", merge_enrichments)
 
 # ── Output ──
@@ -97,8 +105,15 @@ workflow.add_conditional_edges(
     ["execute_enrichment", "summarize"],
 )
 
-# All parallel enrichment specialists fan back into merge
-workflow.add_edge("execute_enrichment", "merge_enrichments")
+# All parallel enrichment specialists fan back into critique
+workflow.add_edge("execute_enrichment", "critique_enrichments")
+
+# Critique → approved go to merge, rejected go back to execute_enrichment
+workflow.add_conditional_edges(
+    "critique_enrichments",
+    route_after_critique,
+    ["execute_enrichment", "merge_enrichments"],
+)
 
 # Merge → summarize
 workflow.add_edge("merge_enrichments", "summarize")

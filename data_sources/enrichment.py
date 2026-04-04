@@ -40,7 +40,7 @@ CHECK_AGENT_INVENTORY = {
         {"name": "hr-benefits-assistant", "platform": "aws", "registered_date": "2025-11-20"},
         {"name": "it-helpdesk-copilot", "platform": "azure", "registered_date": "2025-09-01"},
         {"name": "customer-support-bot", "platform": "gcp", "registered_date": "2025-10-10"},
-        {"name": "sales-forecast-agent", "platform": "salesforce", "registered_date": "2025-12-05"},
+        {"name": "case-routing-bot", "platform": "salesforce", "registered_date": "2025-07-15"},
     ],
 }
 
@@ -49,7 +49,7 @@ CHECK_DEPLOYMENT_RECORDS = {
         {"name": "hr-benefits-assistant", "change_ticket": "CHG-2025-0842", "approved_by": "rachel.torres@acme.com"},
         {"name": "it-helpdesk-copilot", "change_ticket": "CHG-2025-0651", "approved_by": "james.wilson@acme.com"},
         {"name": "customer-support-bot", "change_ticket": "CHG-2025-0923", "approved_by": "michael.brown@acme.com"},
-        {"name": "sales-forecast-agent", "change_ticket": "CHG-2025-1104", "approved_by": "amanda.foster@acme.com"},
+        {"name": "case-routing-bot", "change_ticket": "CHG-2025-0510", "approved_by": "amanda.foster@acme.com"},
         {"name": "data-pipeline-processor", "change_ticket": "CHG-2025-0715", "approved_by": "rachel.torres@acme.com"},
     ],
 }

@@ -91,7 +91,18 @@ def main():
             elif node_name == "execute_enrichment":
                 updates = node_output.get("enrichment_updates", [])
                 print(f"\n-- {node_name} --")
-                print(f"  {len(updates)} updates applied")
+                print(f"  {len(updates)} updates produced")
+
+            elif node_name == "critique_enrichments":
+                approved = node_output.get("approved_updates") or []
+                rejected = node_output.get("rejected_updates") or []
+                retry = node_output.get("enrichment_retry_count", 0)
+                print(f"\n-- {node_name} (round {retry + 1}) --")
+                print(f"  {len(approved)} approved, {len(rejected)} rejected")
+                for r in rejected:
+                    aid = r.get("update", {}).get("agent_id", "?")
+                    fb = r.get("feedback", "")[:100]
+                    print(f"    REJECTED {aid}: {fb}")
 
             elif node_name == "merge_enrichments":
                 registry = node_output.get("registry", [])

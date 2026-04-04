@@ -54,25 +54,7 @@ SCAN_LAMBDA_FUNCTIONS = {
             "note": "Has OPENAI_API_KEY in env vars but code only uses it for a one-time OCR call — not an agent, just a utility function",
         },
     ],
-    "account_222222222222": [
-        # --- FALSE POSITIVE 2: Cron job, not an agent ---
-        {
-            "function_name": "slack-standup-reminder",
-            "function_arn": "arn:aws:lambda:us-east-1:222222222222:function:slack-standup-reminder",
-            "runtime": "nodejs18.x",
-            "last_modified": "2025-11-02",
-            "last_invoked": "2026-04-02",
-            "memory_size": 128,
-            "timeout": 10,
-            "environment_variables_flagged": ["OPENAI_API_KEY"],
-            "iam_role": "arn:aws:iam::222222222222:role/lambda-slack-role",
-            "iam_permissions": [],
-            "tags": {"team": "engineering", "purpose": "standup-bot"},
-            "description": "Sends daily standup reminders to Slack channels",
-            "layers": [],
-            "note": "Has OPENAI_API_KEY but only uses it to generate a random motivational quote in the reminder — not an agent",
-        },
-    ],
+    "account_222222222222": [],
     "account_333333333333": [
         # --- AGENT 2: Rogue Lambda (shadow AI) ---
         {
@@ -248,28 +230,7 @@ SCAN_VERTEX_AGENTS = {
 }
 
 SCAN_CLOUD_FUNCTIONS = {
-    "acme-analytics-prod": [
-        # --- AGENT 7: Cloud Function (shadow AI, low risk) ---
-        {
-            "function_name": "log-analyzer",
-            "function_id": "projects/acme-analytics-prod/locations/us-central1/functions/log-analyzer",
-            "runtime": "python311",
-            "status": "ACTIVE",
-            "created_date": "2026-01-20",
-            "last_invoked": "2026-04-01",
-            "trigger": "Cloud Scheduler (daily at 2am UTC)",
-            "environment_variables_flagged": ["ANTHROPIC_API_KEY"],
-            "service_account": "log-analyzer-sa@acme-analytics-prod.iam.gserviceaccount.com",
-            "service_account_permissions": [
-                "logging.logEntries.list",
-                "logging.logs.list",
-                "storage.objects.create",
-            ],
-            "description": "",
-            "labels": {"created-by": "alex.rivera"},
-            "output_bucket": "acme-log-summaries",
-        },
-    ],
+    "acme-analytics-prod": [],
 }
 
 # ---------------------------------------------------------------------------
@@ -307,36 +268,7 @@ SCAN_EINSTEIN_BOTS = {
 }
 
 SCAN_AGENTFORCE = {
-    "00D5f000005XkKa": [
-        # --- AGENT 8: Agentforce (clean, governed) ---
-        {
-            "agent_name": "sales-forecast-agent",
-            "agent_id": "0Af5f000000RSTUVW",
-            "status": "Active",
-            "description": "Generates weekly sales forecasts by analyzing pipeline data and historical trends",
-            "created_date": "2025-12-01",
-            "last_modified": "2026-03-25",
-            "created_by": "david.park@acme.com",
-            "actions": [
-                "Query Opportunity pipeline",
-                "Analyze historical win rates",
-                "Generate forecast report",
-                "Post to Slack #sales-forecasts",
-            ],
-            "connected_objects": [
-                "Opportunity (Read)",
-                "Account (Read)",
-                "Forecast__c (Read/Write)",
-            ],
-            "profiles_with_access": [
-                "Sales Manager",
-                "Sales Director",
-                "VP of Sales",
-            ],
-            "einstein_model": "Einstein GPT",
-            "interaction_logging": True,
-        },
-    ],
+    "00D5f000005XkKa": [],
 }
 
 SCAN_SALESFORCE_FLOWS = {

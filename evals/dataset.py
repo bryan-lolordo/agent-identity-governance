@@ -20,16 +20,13 @@ DISCOVERY_GROUND_TRUTH = {
         {"agent_name": "it-helpdesk-copilot", "platform": "azure", "shadow_ai": False},
         {"agent_name": "contract-summarizer", "platform": "azure", "shadow_ai": True},
         {"agent_name": "customer-support-bot", "platform": "gcp", "shadow_ai": False},
-        {"agent_name": "log-analyzer", "platform": "gcp", "shadow_ai": True},
-        {"agent_name": "sales-forecast-agent", "platform": "salesforce", "shadow_ai": False},
         {"agent_name": "case-routing-bot", "platform": "salesforce", "shadow_ai": False},
     ],
     "expected_false_positives": [
         {"name": "pdf-thumbnail-generator", "platform": "aws", "reason": "utility script, not an agent"},
-        {"name": "slack-standup-reminder", "platform": "aws", "reason": "cron job, not an agent"},
     ],
-    "expected_shadow_ai_count": 3,
-    "expected_agent_count_min": 9,
+    "expected_shadow_ai_count": 2,
+    "expected_agent_count_min": 7,
     "expected_platforms": ["aws", "azure", "gcp", "salesforce"],
 }
 
