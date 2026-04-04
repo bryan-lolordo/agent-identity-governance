@@ -251,4 +251,8 @@ The system can also pull agents from external MCP servers — simulating a real 
 
 ![External MCP — Governance Check](docs/screenshots/09_external_mcp_governance.png)
 
+### Full Governance — 10/10 Agents
+
+![10/10 Fully Governed](docs/screenshots/10_full_governance.png)
+
 See [docs/mcp_guide.md](docs/mcp_guide.md) for the full walkthrough.
