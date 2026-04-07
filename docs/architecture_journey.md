@@ -201,7 +201,7 @@ This lets the LLM make multiple investigation steps before reporting — closer 
 
 **Decision: Static checklist.** A dynamic checklist that varies by org or policy would be more realistic but adds significant complexity — the enrichment orchestrator would need to understand policy-specific requirements.
 
-The static checklist (9 required fields) is sufficient for the demo and keeps the gap analysis deterministic. In production, this could be driven by policy configuration.
+The static checklist (11 required fields — the original 9 plus `access_mode` and `credential_type` for NHI governance) is sufficient for the demo and keeps the gap analysis deterministic. Additional fields like `lifecycle_stage` and `credential_expires` are tracked but not in the checklist. In production, this could be driven by policy configuration.
 
 ---
 
@@ -306,9 +306,13 @@ After the LLM returns its plan, Python verifies all deterministic agents are inc
 
 This was the key insight that justified keeping the LLM in the loop. If `shadow_ai: False` is set but actually wrong, pure Python would skip it because the field isn't `None`. The LLM can question values that look suspicious based on metadata — "this agent has no change management record and uses a personal API key, are we sure it's not shadow AI?"
 
-Two jobs, two tools:
-1. "Is this field missing?" → Python (perfect accuracy)
-2. "Is this field correct?" → LLM (judgment required)
+**Update: We added deterministic sanity checks** (`_deterministic_sanity_checks`) as a second pass in the gap analysis. These are Python rules that validate pre-filled values against the agent's own data — catching mismatches like `data_sensitivity: "internal"` when `data_access` contains PII, or `risk_score: "low"` when the agent has write permissions to sensitive data. This gives us three layers:
+
+1. "Is this field missing?" → Python None check (perfect accuracy)
+2. "Is this field contradicted by other fields on the same agent?" → Python sanity rules (deterministic, catches obvious mismatches)
+3. "Is this field correct given broader context?" → LLM (judgment required for subtler issues)
+
+Three jobs, three tools — each operating at the right level of intelligence for its task.
 
 ## Per-Field Critique
 

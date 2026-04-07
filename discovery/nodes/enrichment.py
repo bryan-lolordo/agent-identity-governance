@@ -60,11 +60,101 @@ def _resolve_tool_call(tool_name: str, tool_input: dict, registry_lookup: dict) 
     return json.dumps(data, indent=2)
 
 
+SENSITIVE_DATA_KEYWORDS = {
+    "pii", "financial", "payment", "billing", "salary", "ssn", "credit",
+    "transaction", "customer_accounts", "employee", "hipaa", "restricted",
+}
+
+WRITE_PERMISSION_KEYWORDS = {
+    "putobject", "putitem", "write", "delete", "create", "update", "insert",
+    "admin", "full_control", "fullcontrol",
+}
+
+
+def _deterministic_sanity_checks(registry: list) -> dict:
+    """Pure Python — flags pre-filled fields that look wrong based on the agent's own data.
+
+    Returns a dict of agent_id -> list of issues. Each issue names the suspect field
+    and a reason, so the enrichment specialist gets context on what to re-evaluate.
+    """
+    flagged = {}
+
+    for agent in registry:
+        agent_id = agent.get("agent_id", "?")
+        issues = []
+
+        data_access = agent.get("data_access") or []
+        permissions = agent.get("permissions") or []
+        raw_metadata = agent.get("raw_metadata") or {}
+        data_access_lower = " ".join(str(d).lower() for d in data_access)
+        permissions_lower = " ".join(str(p).lower() for p in permissions)
+        metadata_str = str(raw_metadata).lower()
+
+        touches_sensitive_data = any(kw in data_access_lower for kw in SENSITIVE_DATA_KEYWORDS)
+        has_write_permissions = any(kw in permissions_lower for kw in WRITE_PERMISSION_KEYWORDS)
+
+        # Rule 1: data_sensitivity too low for the data it accesses
+        data_sensitivity = agent.get("data_sensitivity")
+        if data_sensitivity in ("public", "internal") and touches_sensitive_data:
+            issues.append({
+                "field": "data_sensitivity",
+                "value": data_sensitivity,
+                "reason": f"Classified as '{data_sensitivity}' but data_access contains sensitive resources: {data_access}",
+            })
+
+        # Rule 2: risk_score too low given permissions + data sensitivity
+        risk_score = agent.get("risk_score")
+        if risk_score == "low" and (touches_sensitive_data or has_write_permissions):
+            issues.append({
+                "field": "risk_score",
+                "value": risk_score,
+                "reason": f"Classified as 'low' risk but has {'sensitive data access' if touches_sensitive_data else 'write permissions'}: permissions={permissions}",
+            })
+
+        if risk_score in ("low", "medium") and data_sensitivity in ("restricted", "confidential") and has_write_permissions:
+            issues.append({
+                "field": "risk_score",
+                "value": risk_score,
+                "reason": f"Classified as '{risk_score}' but has write permissions to {data_sensitivity} data",
+            })
+
+        # Rule 3: shadow_ai marked False but has personal API keys in metadata
+        shadow_ai = agent.get("shadow_ai")
+        personal_key_indicators = {"openai_api_key", "anthropic_api_key", "personal_token", "huggingface_token"}
+        env_vars = raw_metadata.get("environment_variables_flagged", [])
+        env_vars_lower = [str(v).lower() for v in env_vars]
+        has_personal_keys = any(kw in metadata_str or kw in " ".join(env_vars_lower) for kw in personal_key_indicators)
+
+        if shadow_ai is False and has_personal_keys:
+            issues.append({
+                "field": "shadow_ai",
+                "value": shadow_ai,
+                "reason": f"Marked as not shadow AI but metadata contains personal API keys: {env_vars}",
+            })
+
+        # Rule 4: audit logging disabled for agent accessing customer/restricted data
+        audit_logging = raw_metadata.get("audit_logging") or raw_metadata.get("data_capture_enabled") or raw_metadata.get("interaction_logging")
+        if audit_logging is False and touches_sensitive_data:
+            issues.append({
+                "field": "risk_score",
+                "value": risk_score,
+                "reason": f"Accesses sensitive data but audit logging is disabled — risk may be understated",
+            })
+
+        if issues:
+            flagged[agent_id] = issues
+
+    return flagged
+
+
 def _deterministic_gap_analysis(registry: list, checklist: list) -> dict:
     """Pure Python — deterministically identifies which agents need which specialists.
 
-    No LLM needed. Checks each field against None. Returns exact assignments
-    that guarantee no agent gets missed.
+    No LLM needed. Two passes:
+    1. Checks each field against None (missing fields)
+    2. Runs sanity checks on pre-filled fields (suspect values)
+
+    Returns exact assignments that guarantee no agent gets missed.
     """
     classifier_fields = {"agent_name", "description", "agent_type", "data_sensitivity", "risk_score"}
     ownership_fields = {"owner", "backup_owner", "department"}
@@ -75,6 +165,7 @@ def _deterministic_gap_analysis(registry: list, checklist: list) -> dict:
     needs_shadow_ai = []
     all_gaps = {}
 
+    # Pass 1: missing fields (None values)
     for agent in registry:
         agent_id = agent.get("agent_id", "?")
         agent_name = agent.get("agent_name") or "unnamed"
@@ -98,11 +189,49 @@ def _deterministic_gap_analysis(registry: list, checklist: list) -> dict:
         if missing_set & shadow_ai_fields:
             needs_shadow_ai.append(agent_id)
 
+    # Pass 2: sanity checks on pre-filled fields
+    sanity_flags = _deterministic_sanity_checks(registry)
+    for agent_id, issues in sanity_flags.items():
+        agent = next((a for a in registry if a.get("agent_id") == agent_id), {})
+        agent_name = agent.get("agent_name") or "unnamed"
+        platform = agent.get("platform", "?")
+
+        suspect_fields = [i["field"] for i in issues]
+        reasons = [f"{i['field']}: {i['reason']}" for i in issues]
+
+        if agent_id in all_gaps:
+            all_gaps[agent_id]["suspect_fields"] = suspect_fields
+            all_gaps[agent_id]["sanity_reasons"] = reasons
+        else:
+            all_gaps[agent_id] = {
+                "agent_name": agent_name,
+                "platform": platform,
+                "missing": [],
+                "suspect_fields": suspect_fields,
+                "sanity_reasons": reasons,
+            }
+
+        suspect_set = set(suspect_fields)
+        if suspect_set & classifier_fields and agent_id not in needs_classifier:
+            needs_classifier.append(agent_id)
+        if suspect_set & ownership_fields and agent_id not in needs_ownership:
+            needs_ownership.append(agent_id)
+        if suspect_set & shadow_ai_fields and agent_id not in needs_shadow_ai:
+            needs_shadow_ai.append(agent_id)
+
+    if sanity_flags:
+        logger.info(
+            "Sanity checks flagged %d agents with suspect pre-filled values: %s",
+            len(sanity_flags),
+            {aid: [i["field"] for i in issues] for aid, issues in sanity_flags.items()},
+        )
+
     return {
         "needs_classifier": needs_classifier,
         "needs_ownership": needs_ownership,
         "needs_shadow_ai": needs_shadow_ai,
         "all_gaps": all_gaps,
+        "sanity_flags": sanity_flags,
     }
 
 
@@ -138,8 +267,15 @@ def enrichment_orchestrator(state: DiscoveryState) -> dict:
     # build gap summary for the LLM
     gap_summary_lines = []
     for agent_id, info in gaps["all_gaps"].items():
+        parts = []
+        if info["missing"]:
+            parts.append(f"missing {', '.join(info['missing'])}")
+        if info.get("suspect_fields"):
+            parts.append(f"SUSPECT values needing re-evaluation: {', '.join(info['suspect_fields'])}")
+        for reason in info.get("sanity_reasons", []):
+            parts.append(f"  -> {reason}")
         gap_summary_lines.append(
-            f"- {agent_id} ({info['agent_name']}, {info['platform']}): missing {', '.join(info['missing'])}"
+            f"- {agent_id} ({info['agent_name']}, {info['platform']}): {'; '.join(parts) if parts else 'no gaps'}"
         )
     gap_summary = "\n".join(gap_summary_lines)
 

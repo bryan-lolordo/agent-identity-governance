@@ -43,6 +43,10 @@ class RawFinding(TypedDict):
     backup_owner: str | None             # optional
     department: str | None               # optional
     ownership_confidence: str | None     # optional
+    # NHI governance fields
+    access_mode: str | None              # optional — standing | jit | unknown
+    credential_type: str | None          # optional — api_key | oauth_token | service_account | iam_role | unknown
+    credential_expires: str | None       # optional — ISO date string or "never"
 
 
 class RegisteredAgent(TypedDict):
@@ -70,6 +74,11 @@ class RegisteredAgent(TypedDict):
     backup_owner: str | None
     department: str | None
     ownership_confidence: str | None     # high | low | unassignable
+    # NHI governance fields
+    access_mode: str | None              # standing | jit | unknown
+    lifecycle_stage: str | None          # provisioning | active | under_review | deprovisioning | retired
+    credential_type: str | None          # api_key | oauth_token | service_account | iam_role | unknown
+    credential_expires: str | None       # ISO date string or "never"
 
 
 class EnrichmentUpdate(TypedDict, total=False):
@@ -89,6 +98,10 @@ class EnrichmentUpdate(TypedDict, total=False):
     backup_owner: str
     department: str
     ownership_confidence: str
+    access_mode: str
+    lifecycle_stage: str
+    credential_type: str
+    credential_expires: str
 
 
 class AgentSpec(TypedDict):
@@ -113,6 +126,8 @@ GOVERNANCE_CHECKLIST = [
     "owner",
     "backup_owner",
     "department",
+    "access_mode",
+    "credential_type",
 ]
 
 

@@ -127,6 +127,11 @@ def register_agents(state: DiscoveryState) -> dict:
             "backup_owner": finding.get("backup_owner"),
             "department": finding.get("department"),
             "ownership_confidence": finding.get("ownership_confidence"),
+            # NHI governance fields
+            "access_mode": finding.get("access_mode"),
+            "lifecycle_stage": "active",
+            "credential_type": finding.get("credential_type"),
+            "credential_expires": finding.get("credential_expires"),
         }
         registry.append(registered)
         logger.info(

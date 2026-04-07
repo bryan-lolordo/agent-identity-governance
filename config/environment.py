@@ -75,4 +75,7 @@ Policy 5: No agent may have write access to production databases without change 
 Policy 6: Agents accessing customer data must log all interactions for audit.
 Policy 7: Agents must not use personal API keys — all LLM access must go through corporate accounts.
 Policy 8: Agents with access to restricted data (financial records, PII) must have data_sensitivity classified as confidential or restricted.
+Policy 9: Agents accessing restricted or confidential data should use JIT (just-in-time) access, not standing permissions. Standing access to sensitive data requires exception approval.
+Policy 10: No agent may have both read and write access to financial systems (separation of duties). If an agent needs both, it must be split into separate read-only and write-only agents.
+Policy 11: Agent credentials must have an expiration date. Non-expiring credentials (API keys, service account keys) require documented exception approval and quarterly rotation review.
 """

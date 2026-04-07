@@ -10,11 +10,12 @@ This system applies the same governance principles that SailPoint uses for human
 
 **This system:**
 
-1. **Discovers** AI agents across cloud platforms — both explicit (Bedrock agents, Copilot Studio) and implicit (Lambda functions calling LLM APIs)
-2. **Registers** each agent with a unique identity and assesses governance completeness
-3. **Enriches** agents missing critical metadata — classification, ownership, shadow AI assessment
-4. **Reviews** every agent's access against security policies, flags violations, and detects indirect access paths where humans gain elevated permissions through AI agents
-5. **Certifies** the results in an audit-ready report with prioritized remediation recommendations
+1. **Discovers** AI agents across cloud platforms — both explicit (Bedrock agents, Copilot Studio) and implicit (Lambda functions calling LLM APIs). Flags shadow AI deployed outside corporate IT.
+2. **Registers** each agent with a unique identity, sets `lifecycle_stage = active`, and assesses governance completeness against an 11-field checklist
+3. **Validates** pre-filled scanner data with deterministic sanity checks — catches mismatches like low risk scores on agents with PII access, or shadow_ai marked False despite personal API keys in metadata
+4. **Enriches** agents missing critical metadata — classification, ownership, shadow AI assessment, access mode, credential type — with a per-field critique loop that rejects bad fills
+5. **Reviews** every agent's access against 11 security policies including JIT access enforcement, separation of duties, credential expiration, and indirect access paths where humans gain elevated permissions through AI agents
+6. **Certifies** the results in an audit-ready report with prioritized remediation recommendations
 
 ## Architecture
 
@@ -36,11 +37,12 @@ execute_scanner  execute_scanner execute_scanner execute_scanner execute_scanner
   └──────────────┴──────────────┴──────────────┴──────────────┘
   │
   ▼
-register_agents (assign unique IDs, deduplicate)
+register_agents (assign unique IDs, deduplicate, set lifecycle_stage = active)
   │
   ▼
-enrichment_orchestrator (analyze gaps, dynamically generate AgentSpecs)
-  │                              Only assigns agents with missing fields
+enrichment_orchestrator
+  │  Layer 1 — Deterministic gap analysis (missing fields + sanity checks on pre-filled data)
+  │  Layer 2 — LLM generates specialist prompts, can add agents for value review
   │
   ├──── Send ────┬──── Send ────┬──── Send ────┐
   ▼              ▼              ▼              ▼
@@ -71,7 +73,7 @@ END
 START
   │
   ▼
-review_orchestrator (LLM analyzes registry + policies, dynamically generates reviewer AgentSpecs)
+review_orchestrator (LLM analyzes registry + 11 policies, dynamically generates reviewer AgentSpecs)
   │
   ├──── Send ────┬──── Send ────┬──── Send ────┐
   ▼              ▼              ▼              ▼
@@ -81,7 +83,7 @@ reviewer         reviewer       reviewer        orchestrator decides)
   └──────────────┴──────────────┘
   │
   ▼
-generate_certification_report
+generate_certification_report (certify / certify with exceptions / do not certify)
   │
   ▼
 END
@@ -93,7 +95,7 @@ END
 
 **Single source of truth** — All agents are defined in `data_sources/agents.py` with whatever fields the platform provides. Some come back complete, others sparse. Additional agents can be pulled from external MCP servers at runtime.
 
-**Deterministic gap analysis + LLM intelligence** — Python logic determines which agents need which enrichment (no missed agents). The LLM orchestrator generates specialist prompts and can add agents for value review if pre-filled fields look suspicious. Two layers: precision from code, judgment from AI.
+**Deterministic gap analysis + sanity checks + LLM intelligence** — Python logic determines which agents need enrichment (no missed agents) and validates pre-filled data against the agent's own metadata (no blind trust of scanner output). The LLM orchestrator generates specialist prompts and can add agents for value review. Three layers: precision from code, validation from rules, judgment from AI.
 
 **Structured tool-calling** — Agents report findings via typed tools (e.g., `report_discovered_agent`, `flag_policy_violation`). Structured data is extracted directly from tool calls — no JSON parsing from free text.
 
@@ -105,7 +107,58 @@ END
 
 **Option A state management** — Enrichment updates accumulate in a list via `operator.add`, then a merge node applies approved updates to the registry by agent ID. This preserves a full audit trail of what each specialist wrote.
 
-**Governance checklist** — A static list of required fields defines what "good standing" means. The enrichment orchestrator only spins up specialists for agents with gaps.
+**NHI governance fields** — Each agent tracks `access_mode` (standing vs JIT), `lifecycle_stage` (active → under_review → deprovisioning → retired), `credential_type` (api_key, oauth_token, service_account, iam_role), and `credential_expires`. These model the full non-human identity lifecycle.
+
+**11 security policies** — Policies cover PII access, ownership requirements, quarterly review cadence, shadow AI remediation, production write access, audit logging, credential governance, data sensitivity classification, JIT access enforcement, separation of duties, and credential expiration.
+
+## Governance Checklist
+
+11 fields must be filled for an agent to be in "good standing":
+
+| Field | Values | Set by |
+|---|---|---|
+| `agent_name` | Human-readable name | Scanner or enrichment |
+| `description` | What the agent does | Scanner or enrichment |
+| `agent_type` | autonomous / copilot / workflow / script | Enrichment classifier |
+| `data_sensitivity` | public / internal / confidential / restricted | Enrichment specialist |
+| `risk_score` | low / medium / high / critical | Enrichment specialist |
+| `shadow_ai` | true / false | Scanner or enrichment |
+| `owner` | Primary human owner | Enrichment ownership assigner |
+| `backup_owner` | Secondary owner | Enrichment ownership assigner |
+| `department` | Owning department | Enrichment ownership assigner |
+| `access_mode` | standing / jit / unknown | Scanner or enrichment |
+| `credential_type` | api_key / oauth_token / service_account / iam_role / unknown | Scanner or enrichment |
+
+Additional tracked fields (not in checklist): `lifecycle_stage`, `credential_expires`, `ownership_confidence`
+
+## Sanity Checks on Pre-filled Data
+
+Deterministic Python rules validate scanner-provided values before enrichment:
+
+| Rule | What it catches |
+|---|---|
+| Sensitivity too low | `data_sensitivity: "internal"` but `data_access` contains PII/financial/billing data |
+| Risk too low | `risk_score: "low"` but agent has write permissions or sensitive data access |
+| Shadow AI mislabeled | `shadow_ai: False` but metadata contains personal API keys (OPENAI_API_KEY, etc.) |
+| Audit logging gap | Accesses sensitive data but `audit_logging: False` in raw_metadata |
+
+Flagged agents get added to the enrichment queue with the specific reason, so specialists know what to re-evaluate.
+
+## Security Policies
+
+| # | Policy | IAM Concept |
+|---|---|---|
+| 1 | No PII access without approval + data steward | Data access governance |
+| 2 | All agents need owner + backup owner | Ownership accountability |
+| 3 | Financial system agents need quarterly review | Access certification cadence |
+| 4 | Shadow AI remediated within 48 hours | NHI discovery & response |
+| 5 | No prod DB writes without change management | Least privilege |
+| 6 | Customer data agents must log interactions | Audit trail |
+| 7 | No personal API keys — corporate accounts only | Credential governance |
+| 8 | Restricted data agents need proper classification | Data sensitivity alignment |
+| 9 | Restricted/confidential data agents should use JIT access, not standing | JIT access enforcement |
+| 10 | No read AND write access to financial systems | Separation of duties |
+| 11 | Credentials must have expiration date | Credential lifecycle governance |
 
 ## Project Structure
 
@@ -114,9 +167,10 @@ END
 ├── state.py                          # State schemas: DiscoveryState, AccessReviewState, all TypedDicts
 ├── tools.py                          # Action tools (scanner, enrichment, review) + reporting tools
 ├── prompts.py                        # System prompts for 3 orchestrators + background context
+├── demo.py                           # Stakeholder demo script — NHI identity profile + governance status
 ├── run.py                            # Full pipeline — runs both graphs end to end
 ├── config/
-│   └── environment.py                # Graph inputs (environment config, team directory, policies)
+│   └── environment.py                # Graph inputs (environment config, team directory, 11 policies)
 ├── data_sources/
 │   ├── agents.py                     # Agent definitions — single source of truth for all agents
 │   ├── scanners.py                   # Scanner tool responses (reads from agents.py by platform)
@@ -129,14 +183,14 @@ END
 │   └── nodes/
 │       ├── orchestrator.py           # discovery_orchestrator + route_to_scanners
 │       ├── scanners.py               # execute_scanner (tool-call loop)
-│       ├── registry.py               # register_agents (multi-key dedup + ID assignment)
-│       ├── enrichment.py             # enrichment_orchestrator + route + execute + critique + merge
+│       ├── registry.py               # register_agents (multi-key dedup + ID assignment + lifecycle)
+│       ├── enrichment.py             # enrichment_orchestrator + sanity checks + execute + critique + merge
 │       └── summarize.py              # Final scan summary
 ├── access_review/
 │   ├── graph.py                      # Graph 2 wiring — nodes, edges, Send fan-out
 │   ├── run.py                        # Entry point with streaming output
 │   └── nodes/
-│       ├── review.py                 # review_orchestrator + route + execute
+│       ├── review.py                 # review_orchestrator + route + execute (NHI fields in context)
 │       └── report.py                 # generate_certification_report
 ├── mcp_server/
 │   ├── server.py                     # Main MCP server — stdio transport
@@ -149,6 +203,7 @@ END
 │   ├── evaluators.py                 # Custom evaluators (recall, accuracy, false positive rate)
 │   └── run_eval.py                   # Evaluation harness
 ├── docs/
+│   ├── system_overview.md            # Full walkthrough mapped to SailPoint products + IAM terms
 │   ├── architecture_journey.md       # Design decisions and tradeoffs
 │   ├── mcp_guide.md                  # MCP walkthrough with screenshots
 │   ├── test_results.md               # Enrichment test results log
@@ -159,12 +214,35 @@ END
 
 ## Use Cases
 
-| Use Case | Where It Happens |
-|---|---|
-| Shadow AI Discovery | Graph 1, Phase 1 — scanners find unregistered agents |
-| Agent Registry & Onboarding | Graph 1, Phase 2 — unique ID assignment |
-| Ownership Assignment | Graph 1, Phase 3 — enrichment specialist |
-| Access Certification | Graph 2 — full access review against policies |
+| Use Case | Where It Happens | IAM Concept |
+|---|---|---|
+| Shadow AI Discovery | Graph 1, Phase 1 — scanners flag suspicious agents | NHI, SARAH |
+| Agent Registry & Onboarding | Graph 1, Phase 2 — unique ID + lifecycle_stage | Lifecycle management, Workload identity |
+| Pre-filled Data Validation | Graph 1, Phase 3 — deterministic sanity checks | IGA (trust but verify) |
+| Ownership Assignment | Graph 1, Phase 3 — enrichment specialist | Ownership, Orphaned account prevention |
+| JIT Access Classification | Graph 1, Phase 3 — access_mode enrichment | JIT access, Zero standing privilege |
+| Access Certification | Graph 2 — full review against 11 policies | Access certification, IGA |
+| Over-permission Detection | Graph 2 — permission reviewer | Least privilege, Entitlement right-sizing |
+| Indirect Access Detection | Graph 2 — traces human→agent→permission chains | Blast radius, Privilege escalation |
+| Credential Governance | Graph 2 — flags non-expiring credentials | NHI credential management |
+| SoD Enforcement | Graph 2 — flags read+write on financial systems | Separation of duties |
+
+## Scenarios
+
+8 static agents + 2 live agents from MCP connector + 1 false positive:
+
+| Agent | Source | Scenario |
+|---|---|---|
+| hr-benefits-assistant | AWS Bedrock | Clean, governed, all fields filled |
+| customer-churn-predictor | AWS Lambda | Shadow AI, rogue function with OpenAI key, mostly empty |
+| data-pipeline-processor | AWS SageMaker | Has classification, missing ownership |
+| pdf-thumbnail-generator | AWS Lambda | False positive — utility script, not an agent |
+| it-helpdesk-copilot | Azure Copilot Studio | Has ownership, missing classification |
+| contract-summarizer | Azure Logic App | Shadow AI, sparse, no owner |
+| customer-support-bot | GCP Vertex AI | Fully governed, indirect access risk |
+| case-routing-bot | Salesforce Einstein | Has classification + ownership, missing shadow_ai |
+| invoice-processor | MCP Connector | Has most fields, missing risk_score and shadow_ai |
+| candidate-screener | MCP Connector | Shadow AI candidate — 7 of 8 fields blank |
 
 ## LangGraph Patterns Used
 
@@ -174,7 +252,7 @@ END
 | Reducers (operator.add) | raw_findings, enrichment_updates, review_findings, approved_updates accumulate from parallel agents |
 | Send API | Scanner, enrichment, and review fan-out — orchestrator decides how many agents to spawn |
 | Dynamic orchestration | LLM generates AgentSpecs with name, role, system_prompt, tools, and agent batch |
-| Deterministic + LLM | Python gap analysis guarantees coverage, LLM adds intelligence layer |
+| Deterministic + LLM | Python gap analysis + sanity checks guarantee coverage, LLM adds intelligence layer |
 | Structured tool-calling | report_discovered_agent, classify_agent, flag_policy_violation, etc. |
 | Per-field critique loop | Validates enrichment field-by-field, retries only rejected fields |
 | MCP client integration | Scanner connects to external MCP servers to pull live agent data |
@@ -196,23 +274,6 @@ LANGCHAIN_TRACING_V2=true
 LANGCHAIN_PROJECT=agent-identity-security
 LLM_MODEL=claude-sonnet-4-20250514
 ```
-
-## Scenarios
-
-8 static agents + 2 live agents from MCP connector + 1 false positive:
-
-| Agent | Source | Scenario |
-|---|---|---|
-| hr-benefits-assistant | AWS Bedrock | Clean, governed, all fields filled |
-| customer-churn-predictor | AWS Lambda | Shadow AI, rogue function with OpenAI key, mostly empty |
-| data-pipeline-processor | AWS SageMaker | Has classification, missing ownership |
-| pdf-thumbnail-generator | AWS Lambda | False positive — utility script, not an agent |
-| it-helpdesk-copilot | Azure Copilot Studio | Has ownership, missing classification |
-| contract-summarizer | Azure Logic App | Shadow AI, sparse, no owner |
-| customer-support-bot | GCP Vertex AI | Fully governed, indirect access risk |
-| case-routing-bot | Salesforce Einstein | Has classification + ownership, missing shadow_ai |
-| invoice-processor | MCP Connector | Has most fields, missing risk_score and shadow_ai |
-| candidate-screener | MCP Connector | Shadow AI candidate — 7 of 8 fields blank |
 
 ## MCP Server
 
