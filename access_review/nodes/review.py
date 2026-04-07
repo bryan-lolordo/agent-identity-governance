@@ -250,10 +250,6 @@ def execute_reviewer(state: dict) -> dict:
                 "shadow_ai": full_agent.get("shadow_ai"),
                 "owner": full_agent.get("owner"),
                 "department": full_agent.get("department"),
-                "access_mode": full_agent.get("access_mode"),
-                "lifecycle_stage": full_agent.get("lifecycle_stage"),
-                "credential_type": full_agent.get("credential_type"),
-                "credential_expires": full_agent.get("credential_expires"),
             }
             assigned_agents.append(slim_agent)
 

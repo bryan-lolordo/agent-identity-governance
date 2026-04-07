@@ -201,7 +201,7 @@ This lets the LLM make multiple investigation steps before reporting — closer 
 
 **Decision: Static checklist.** A dynamic checklist that varies by org or policy would be more realistic but adds significant complexity — the enrichment orchestrator would need to understand policy-specific requirements.
 
-The static checklist (11 required fields — the original 9 plus `access_mode` and `credential_type` for NHI governance) is sufficient for the demo and keeps the gap analysis deterministic. Additional fields like `lifecycle_stage` and `credential_expires` are tracked but not in the checklist. In production, this could be driven by policy configuration.
+The static checklist (9 required fields) is sufficient for the demo and keeps the gap analysis deterministic. In production, this could be driven by policy configuration.
 
 ---
 

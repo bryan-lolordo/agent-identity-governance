@@ -95,7 +95,7 @@ def main():
                     name = agent.get("agent_name") or "(unnamed)"
                     platform = agent.get("platform", "?")
                     filled = sum(1 for f in GOVERNANCE_CHECKLIST if agent.get(f) is not None)
-                    print(f"  {agent['agent_id']:<12} {name:<35} {platform:<12} {filled}/{len(GOVERNANCE_CHECKLIST)}")
+                    print(f"  {agent['agent_id']:<12} {name:<35} {platform:<12} {filled}/9")
                 print()
                 complete = sum(1 for a in registry_before if all(a.get(f) is not None for f in GOVERNANCE_CHECKLIST))
                 incomplete = len(registry_before) - complete
@@ -149,18 +149,6 @@ def main():
                 if rejected_total:
                     print(f"  {len(rejected_total)} fields were corrected by the quality reviewer")
                     print()
-
-                # NHI identity summary
-                print_section("NHI IDENTITY PROFILE")
-                print(f"  {'ID':<12} {'Name':<28} {'Access Mode':<14} {'Lifecycle':<16} {'Credential':<16} {'Expires'}")
-                print(f"  {'-'*12} {'-'*28} {'-'*14} {'-'*16} {'-'*16} {'-'*12}")
-                for agent in registry_after:
-                    name = (agent.get("agent_name") or "(unnamed)")[:27]
-                    access = agent.get("access_mode") or "unknown"
-                    lifecycle = agent.get("lifecycle_stage") or "unknown"
-                    cred = agent.get("credential_type") or "unknown"
-                    expires = agent.get("credential_expires") or "unknown"
-                    print(f"  {agent['agent_id']:<12} {name:<28} {access:<14} {lifecycle:<16} {cred:<16} {expires}")
 
                 # final status
                 print_section("GOVERNANCE STATUS")
